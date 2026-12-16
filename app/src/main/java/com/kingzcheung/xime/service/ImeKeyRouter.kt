@@ -1255,6 +1255,14 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             SettingsPreferences.getPrefsPublic(service).getBoolean(EnglishAutoSpace.PREF_KEY, false)
     }
 
+    /** 英文九键上屏的词：单独的 i 改成 I（开关开着时），句首首字母大写（「首字母大写」开着时）。自定义版。 */
+    private fun englishT9Case(word: String): String {
+        if (word.isEmpty() || !word.first().isLowerCase() || !word.all { it.isLetter() || it == '\'' }) return word
+        if (word == "i") return if (SettingsPreferences.getPrefsPublic(service).getBoolean(
+                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_CAPITAL_I_KEY, false) || capitalizeEnglishHere()) "I" else word
+        return if (capitalizeEnglishHere()) word.replaceFirstChar(Char::uppercaseChar) else word
+    }
+
     /** 「首字母大写」：英文和西、德、法、意、俄语键盘都按这一个开关（日语英数、密码、终端等除外）。 */
     private fun capitalizeEnglishHere(): Boolean {
         val state = service.uiState.value
@@ -3923,7 +3931,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             // 但若点击的是 partial 词本身（RIME 无菜单、候选栏显示的就是 partial 词，
             // 无拼音注释 candidatePinyin==null），则只提交累积的 partial 文本，避免重复。
             val partialTexts = service.t9PartialSegments.map { it.text }
-            val fullCommitText = if (isT9 && partialTexts.isNotEmpty()) {
+            val mergedText = if (isT9 && partialTexts.isNotEmpty()) {
                 if (candidatePinyin == null) {
                     partialTexts.joinToString("")
                 } else {
@@ -3932,6 +3940,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             } else {
                 textToMerge
             }
+            // 英文九键（自定义版）没有 Shift：句首按「首字母大写」开关把首字母大写，单独的 i 按「单独的 i 改成 I」改成 I。
+            val fullCommitText = if (isT9 && typesEnglishWords(service.uiState.value.inputProfile, service.uiState.value.isAsciiMode))
+                withEditor { englishT9Case(mergedText) } else mergedText
             // 英文单词方案开着「选词后自动加空格」：点候选或按空格上屏的词后面跟一个空格，接着的键按 [EnglishAutoSpace] 处理（#311）。
             // 英文九键（自定义版）同样补空格：点候选、按空格上屏首选都走这里；中文九键由 wordsAutoSpaceAfter 排除。
             val autoSpace = wordsAutoSpaceAfter(fullCommitText)
