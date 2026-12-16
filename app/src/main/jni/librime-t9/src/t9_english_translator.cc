@@ -190,7 +190,7 @@ an<Translation> T9EnglishTranslator::Query(const string& input, const Segment& s
   }
   // CyIME: a few common words starting with the typed keys, after the whole words: English typed
   // half way shows up as on 26 keys. From 4 keys on, so short inputs stay Chinese.
-  if (completion_limit_ > 0 && input.size() >= 4 && input.size() <= 32 &&
+  if (completion_limit_ > 0 && input.size() >= static_cast<size_t>(std::max(1, completion_min_keys_)) && input.size() <= 32 &&
       input.find_first_not_of(completion_keys_) == string::npos && segment.HasAnyTagIn(tags_) &&
       dict_ && dict_->loaded()) {
     DictEntryIterator iter;

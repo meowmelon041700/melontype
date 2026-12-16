@@ -71,8 +71,9 @@ t9_english:
   digit_suffixes: false
   # 左栏点过的字母按位过滤候选（t9_english_translator.cc QueryLetterPicks）。
   letter_picks: true
-  # 按到第 4 个键起，给出以所按键开头的最常用的 5 个词（4355 出 hell、hello…），排在整词之后。
-  completion_limit: 5
+  # 按到第 2 个键起，给出以所按键开头的最常用的 8 个词（4355 出 hell、hello…），排在整词之后。
+  completion_limit: 8
+  completion_min_keys: 2
 
 key_binder:
   import_preset: default
