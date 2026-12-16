@@ -868,7 +868,9 @@ private fun T9KeyboardContent(
                     }
                 }
                 T9SpaceKey(
-                    schemaName = "拼音", isSttEnabled = uiState.isSttEnabled,
+                    // 英文九键（自定义版）空格写 English，和中文九键的「拼音」一眼分得开。
+                    schemaName = if (uiState.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.ENGLISH) "English" else "拼音",
+                    isSttEnabled = uiState.isSttEnabled,
                     voiceSticky = uiState.voiceSticky,
                     onSwipeUp = if (spaceUpZero && !typing) ({ commitDirect("0") }) else null,
                     // 开着就一直写 0 角标（打字时上滑不接，角标照旧在，和别的键角标一样不随状态闪）。
