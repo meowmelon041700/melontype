@@ -115,7 +115,10 @@ jobs:
         run: |
           tag="melon-${{ github.run_number }}"
           short="${GITHUB_SHA::7}"
-          gh release create "$tag" app/build/outputs/apk/melon/*.apk \
+          # 文件名带编号（CyIME-Melon-10-arm64-v8a.apk），手机下载列表里分得清是哪一版。
+          apk="CyIME-Melon-${{ github.run_number }}-arm64-v8a.apk"
+          cp app/build/outputs/apk/melon/*arm64-v8a.apk "$apk"
+          gh release create "$tag" "$apk" \
             --target "$GITHUB_SHA" --latest \
             --title "CyIME Melon #${{ github.run_number }} ($short)" \
             --notes "自动打包：分支 ${GITHUB_REF_NAME}，提交 ${short}。arm64 正式包，包名 com.cyletix.cyime.melon，可以和原版 CyIME 同时装。"
