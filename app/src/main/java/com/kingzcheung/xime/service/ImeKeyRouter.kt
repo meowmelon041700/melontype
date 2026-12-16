@@ -2561,7 +2561,14 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         // 德语这类语言上点语言键是回排第一的语言（不是英文）：不先把界面翻成英文，等切完再换。
                         val goesHome = !state.isAsciiMode && com.kingzcheung.xime.settings.LanguageSwitchPreferences.homeFrom(
                             schemaLanguage, com.kingzcheung.xime.settings.InputModes.languageOrder(service), enabledLanguages) != null
-                        if (!goesHome) withEditor {
+                        // 英文是单词方案（英文九键、英文单词）时进出英文都要换方案，键盘不是 ascii 的 26 键英文：
+                        // 先翻成 ascii 会闪一下 26 键再变回九键（自定义版），等切完再按实际方案显示。
+                        val entries = com.kingzcheung.xime.settings.InputModes.available(state.schemas)
+                        val englishWords = com.kingzcheung.xime.settings.EnglishSchemes.isEnglishSchema(schemaId, entries) ||
+                            com.kingzcheung.xime.settings.InputModes.selectedProfiles(service)[
+                                com.kingzcheung.xime.settings.InputLanguage.ENGLISH]
+                                ?.let { com.kingzcheung.xime.settings.EnglishSchemes.isEnglishSchema(it, entries) } == true
+                        if (!goesHome && !englishWords) withEditor {
                             service.uiState.value = service.uiState.value.copy(isAsciiMode = optimisticTarget)
                             service.keyboardViewModel.dispatch(
                                 com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction.AsciiModeChanged(optimisticTarget, schemaId)
