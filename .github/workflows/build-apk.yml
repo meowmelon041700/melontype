@@ -90,6 +90,17 @@ jobs:
       - name: Build arm64 APK
         run: ./gradlew assembleMelon --no-daemon --init-script scripts/phone-release-abi.gradle
 
+      # vivo OriginOS 的安装器只认带 v1（JAR）签名的包，缺了就报「安装包缺乏开发者证书」。和 release.yml 同样核对。
+      - name: Verify APK signatures
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          for apk in app/build/outputs/apk/melon/*.apk; do
+            OUT=$("$APKSIGNER" verify --verbose --min-sdk-version 23 --print-certs "$apk")
+            echo "$OUT" | grep -q 'Verified using v1 scheme (JAR signing): true'
+            echo "$OUT" | grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true'
+            echo "Verified: $apk"
+          done
+
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
