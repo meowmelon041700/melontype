@@ -1,6 +1,9 @@
 name: Build APK (arm64)
 
-# 自定义版：只打装手机用的 arm64 debug 包，不跑单元测试（测试在 Build and Test APK 里照跑）。
+# 自定义版：只打装手机用的 arm64 正式包（melon 构建类型：优化过、包名 com.cyletix.cyime.melon），
+# 不跑单元测试（测试在 Build and Test APK 里照跑）。
+# 签名用仓库密钥 MELON_SIGNING_KEY（PKCS12 密钥文件的 base64，别名 melon）和 MELON_KEY_PASSWORD，
+# 每次用同一把密钥，新包才能直接覆盖安装、不丢数据。
 # 往 claude/ 开头的分支推送时自动打包；文件合进 main 以后也能在 Actions 页手动运行。
 on:
   push:
@@ -73,14 +76,25 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build arm64 debug APK
-        run: ./gradlew assembleDebug --no-daemon --init-script scripts/phone-release-abi.gradle
+      - name: Signing key
+        env:
+          SIGNING_KEY: ${{ secrets.MELON_SIGNING_KEY }}
+          KEY_PASSWORD: ${{ secrets.MELON_KEY_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEY" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::缺少仓库密钥 MELON_SIGNING_KEY 或 MELON_KEY_PASSWORD（Settings › Secrets and variables › Actions）"
+            exit 1
+          fi
+          printf 'keyBase64=%s\nstorePassword=%s\nkeyAlias=melon\nkeyPassword=%s\n' "$SIGNING_KEY" "$KEY_PASSWORD" "$KEY_PASSWORD" > app/keystore.properties
+
+      - name: Build arm64 APK
+        run: ./gradlew assembleMelon --no-daemon --init-script scripts/phone-release-abi.gradle
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
           name: melontype-arm64-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/melon/*.apk
           retention-days: 14
 
       # 每次打完发一个 Release，手机上在仓库首页的 Releases 里直接点 apk 安装；只留最近 5 个。
@@ -90,9 +104,9 @@ jobs:
         run: |
           tag="melon-${{ github.run_number }}"
           short="${GITHUB_SHA::7}"
-          gh release create "$tag" app/build/outputs/apk/debug/*.apk \
+          gh release create "$tag" app/build/outputs/apk/melon/*.apk \
             --target "$GITHUB_SHA" --latest \
             --title "CyIME Melon #${{ github.run_number }} ($short)" \
-            --notes "自动打包：分支 ${GITHUB_REF_NAME}，提交 ${short}。arm64 调试包，包名 com.cyletix.cyime.melon，可以和原版 CyIME 同时装。"
+            --notes "自动打包：分支 ${GITHUB_REF_NAME}，提交 ${short}。arm64 正式包，包名 com.cyletix.cyime.melon，可以和原版 CyIME 同时装。"
           gh release list --limit 100 --json tagName --jq '.[].tagName' | grep '^melon-' | sort -t- -k2 -n -r | tail -n +6 |
             while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
