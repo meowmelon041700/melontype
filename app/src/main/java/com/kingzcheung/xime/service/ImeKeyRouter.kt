@@ -2403,7 +2403,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             val accepted = withEditor { service.submitText(input).accepted }
                             if (!accepted) return@command
                             // English typed by hand (Obsidian) is offered again next time, dictionary or not.
-                            if (!isT9 && state.remembersEnglishOnEnter(input)) {
+                            // 九键点左栏拼音拼出来的字母串（oioi）回车上屏也记，下次按键再出（lua/cyime_t9_en_memory.lua，自定义版）。
+                            if (if (isT9) input.all { it in 'a'..'z' || it in 'A'..'Z' } else state.remembersEnglishOnEnter(input)) {
                                 val rimeDir = com.kingzcheung.xime.settings.SchemaManager.getRimeDir(service)
                                 val word = if (wordsAutoCapped && typesEnglishWords(state.inputProfile, state.isAsciiMode))
                                     spellingWithoutAutoCap(input) else input

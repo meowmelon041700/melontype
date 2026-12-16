@@ -158,6 +158,8 @@ val prepareChineseDictionaries by tasks.registering {
     inputs.file(acronymFilter)
     val englishMemory = file("data/cyime_en_memory.lua")
     inputs.file(englishMemory)
+    val t9EnglishMemory = file("data/cyime_t9_en_memory.lua")
+    inputs.file(t9EnglishMemory)
     val singleSyllable = file("data/cyime_single_syllable.lua")
     inputs.file(singleSyllable)
     val rareChars = file("data/cyime_rare_chars.lua")
@@ -376,6 +378,8 @@ val prepareChineseDictionaries by tasks.registering {
         acronymFilter.copyTo(File(root, "lua/cyime_acronym_filter.lua"), overwrite = true)
         // English words the user typed by hand come back as candidates (EnglishWordMemory.kt).
         englishMemory.copyTo(File(root, "lua/cyime_en_memory.lua"), overwrite = true)
+        // 九键里拼出来、回车上屏的字母串（oioi）按键再打出来（自定义版）。
+        t9EnglishMemory.copyTo(File(root, "lua/cyime_t9_en_memory.lua"), overwrite = true)
         // One complete syllable (an, ai, en) keeps its single characters ahead of initial-letter words.
         singleSyllable.copyTo(File(root, "lua/cyime_single_syllable.lua"), overwrite = true)
         // 生僻字（瀺 chan…），Rime 选项 cyime_rare_chars 打开才出候选；设置默认关。表在下面生成。

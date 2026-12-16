@@ -1,0 +1,112 @@
+--[[
+  CyIME（自定义版）：九键里记住自己拼出来的字母串。
+  九键点左边拼音栏把字母拼成 oioi 再按回车上屏，输入法把它记进用户目录的 cyime_en_memory.txt（和 26 键同一个文件，
+  见 EnglishWordMemory.kt / ImeKeyRouter 回车那段）。这里在九键方案里读这个文件：
+  - 按的键正好拼出记住的词（6464 → oioi；点过左栏固定的字母也要对上）：放第二位，首选本来就是英文时放第一位。
+  - 按了 3 个键起、是记住的词的开头：放在前四个候选之后，最近打过的优先，最多两个。
+  只有纯字母的词参与；无痕时输入法不写文件，这里也就没有新词。
+--]]
+local FILE = "/cyime_en_memory.txt"
+local MAX_PREFIX = 2
+local KEY = {}
+for digit, letters in pairs({ ["2"] = "abc", ["3"] = "def", ["4"] = "ghi", ["5"] = "jkl",
+                              ["6"] = "mno", ["7"] = "pqrs", ["8"] = "tuv", ["9"] = "wxyz" }) do
+    for c in letters:gmatch(".") do KEY[c] = digit end
+end
+
+local cache = { key = nil, words = {} }
+
+-- Newest last, letters only; re-read when the file changes (size plus its last bytes).
+local function load_words()
+    local dir = rime_api and rime_api.get_user_data_dir and rime_api.get_user_data_dir()
+    if not dir then return {} end
+    local f = io.open(dir .. FILE, "r")
+    if not f then
+        cache.key, cache.words = nil, {}
+        return cache.words
+    end
+    local size = f:seek("end") or 0
+    f:seek("set", math.max(0, size - 64))
+    local key = size .. ":" .. (f:read("*a") or "")
+    if key ~= cache.key then
+        f:seek("set", 0)
+        local words = {}
+        for line in f:lines() do
+            local w = line:match("^%s*(%a+)%s*$")
+            if w and #w >= 2 and #w <= 40 then words[#words + 1] = w end
+        end
+        cache.key, cache.words = key, words
+    end
+    f:close()
+    return cache.words
+end
+
+-- Does the word start with what was typed? A digit is any letter on that key, a letter must be that letter.
+local function spelled_by(word, typed)
+    if #word < #typed then return false end
+    for i = 1, #typed do
+        local t = typed:sub(i, i)
+        local c = word:sub(i, i):lower()
+        if t:match("%d") then
+            if KEY[c] ~= t then return false end
+        elseif t:lower() ~= c then
+            return false
+        end
+    end
+    return true
+end
+
+local function filter(input, env)
+    local context = env.engine.context
+    local seg = context.composition:back()
+    local typed = seg and context.input:sub(seg.start + 1, seg._end):gsub("[' ]", "") or ""
+    if #typed < 2 or #typed > 40 or not typed:match("^[%a2-9]+$") or not typed:match("%d") then
+        for cand in input:iter() do yield(cand) end
+        return
+    end
+    local words = load_words()
+    local exact, prefixes, seen = nil, {}, {}
+    for i = #words, 1, -1 do
+        local w = words[i]
+        local lw = w:lower()
+        if not seen[lw] then
+            seen[lw] = true
+            if spelled_by(w, typed) then
+                if #w == #typed then
+                    exact = exact or w
+                elseif #typed >= 3 and #prefixes < MAX_PREFIX then
+                    prefixes[#prefixes + 1] = w
+                end
+            end
+        end
+    end
+    if not exact and #prefixes == 0 then
+        for cand in input:iter() do yield(cand) end
+        return
+    end
+
+    local inserted = {}
+    local function make(text)
+        inserted[text] = true
+        return Candidate("cyime_en", seg.start, seg._end, text, "")
+    end
+    local index = 0
+    local exact_at = 2
+    for cand in input:iter() do
+        index = index + 1
+        if index == 1 and cand.text:match("^%a[%a%p ]*$") then exact_at = 1 end
+        if exact and index == exact_at then
+            yield(make(exact))
+            exact = nil
+        end
+        if index == 5 then
+            for _, w in ipairs(prefixes) do if not inserted[w] then yield(make(w)) end end
+            prefixes = {}
+        end
+        if not inserted[cand.text] then yield(cand) end
+    end
+    if exact then yield(make(exact)) end
+    for _, w in ipairs(prefixes) do if not inserted[w] then yield(make(w)) end end
+end
+
+return { func = filter }
