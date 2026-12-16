@@ -1,8 +1,11 @@
 name: Build APK (arm64)
 
 # 自定义版：只打装手机用的 arm64 debug 包，不跑单元测试（测试在 Build and Test APK 里照跑）。
-# 在 Actions 页手动运行，选要打包的分支。
+# 往 claude/ 开头的分支推送时自动打包；文件合进 main 以后也能在 Actions 页手动运行。
 on:
+  push:
+    branches:
+      - 'claude/**'
   workflow_dispatch:
 
 permissions:
