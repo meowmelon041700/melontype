@@ -2410,7 +2410,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                 val rimeDir = com.kingzcheung.xime.settings.SchemaManager.getRimeDir(service)
                                 val word = if (wordsAutoCapped && typesEnglishWords(state.inputProfile, state.isAsciiMode))
                                     spellingWithoutAutoCap(input) else input
-                                com.kingzcheung.xime.settings.EnglishWordMemory.remember(rimeDir, word)
+                                com.kingzcheung.xime.settings.EnglishWordMemory.remember(rimeDir, word, shortOk = isT9)
                             }
                         }
                         // 同步清空，避免异步 postRimeJob 延迟导致后续 backspace 拿到旧状态。

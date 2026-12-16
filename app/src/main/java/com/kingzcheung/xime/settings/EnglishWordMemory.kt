@@ -27,13 +27,15 @@ object EnglishWordMemory {
         WORD.matches(text) && (text.any { it.isUpperCase() } || text.length >= 4)
 
     @Synchronized
-    fun remember(rimeDir: File, text: String) {
+    fun remember(rimeDir: File, text: String, shortOk: Boolean = false) {
         if (IncognitoState.active) return
         // 删过（排到后面）的词再回车打出来就回到原位。放在最前：下面「和上一个一样就不重复记」会提前返回，
         // 以前那时不会撤销「排到后面」（2026-11-26 appointment 删了以后回车打几遍也回不来）。
         undemote(rimeDir, text)
         // A word, or a word with digits after it (Abc123 + Enter, 11-25).
-        if (!STORED.matches(text) || !isLearnable(text.trimEnd { it in '0'..'9' })) return
+        // shortOk：九键左栏拼出来回车上屏的字母串，两三个小写字母（tg）也记（自定义版）。
+        val letters = text.trimEnd { it in '0'..'9' }
+        if (!STORED.matches(text) || !(isLearnable(letters) || shortOk && WORD.matches(letters))) return
         val file = File(rimeDir, FILE_NAME)
         runCatching {
             val lines = if (file.exists()) file.readLines() else emptyList()
