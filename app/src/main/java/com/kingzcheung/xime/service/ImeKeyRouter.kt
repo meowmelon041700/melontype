@@ -1183,6 +1183,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     internal suspend fun consumeEnglishAutoSpace(key: String): Boolean {
         if (EnglishAutoSpace.isNeutral(key)) return false
         val armed = englishAutoSpace.take() ?: return false
+        // 已经在打下一个词（九键的数字键不经过这里，不会先把自动空格作废）：不算紧跟着选的词，键照常处理。
+        if (service.candidateState.value.isComposing || service.rimeEngine.getInput().isNotEmpty()) return false
         val replacement = EnglishAutoSpace.replacementFor(key) ?: return false
         return withEditor {
             if (service.uiState.value.inputTarget.isInternal) return@withEditor false
@@ -3931,7 +3933,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 textToMerge
             }
             // 英文单词方案开着「选词后自动加空格」：点候选或按空格上屏的词后面跟一个空格，接着的键按 [EnglishAutoSpace] 处理（#311）。
-            val autoSpace = !isT9 && wordsAutoSpaceAfter(fullCommitText)
+            // 英文九键（自定义版）同样补空格：点候选、按空格上屏首选都走这里；中文九键由 wordsAutoSpaceAfter 排除。
+            val autoSpace = wordsAutoSpaceAfter(fullCommitText)
             val delivered = deliverCandidateCommit(PendingCandidateCommit(
                 InputCommandOwner.requireOwner(), if (autoSpace) "$fullCommitText " else fullCommitText, isT9
             ))
