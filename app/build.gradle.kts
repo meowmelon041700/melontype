@@ -213,6 +213,14 @@ android {
             // :plugin-core 等 library 模块只有 debug/release，offline 变体回落到 release。
             matchingFallbacks += listOf("release")
         }
+        // 自定义版的正式包（Build APK (arm64) 流程打）：和 release 一样优化，签名用仓库密钥里的固定密钥，
+        // 换包名、改名字，和手机上的原版 CyIME 并存；名字在 src/melon/res。
+        create("melon") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            applicationIdSuffix = ".melon"
+            manifestPlaceholders["imeLabel"] = "CyIME Melon"
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
