@@ -122,7 +122,56 @@ class EnglishLearningTranslation : public CacheTranslation {
   std::map<string, const Phrase*> short_slotted_;
 };
 }  // namespace
+an<Translation> T9EnglishTranslator::QueryLetterPicks(const string& input, const Segment& segment) {
+  static const char kDigitOf[27] = "22233344455566677778889999";
+  string digits, mask;  // mask：所点的字母，没点的位置是 '?'
+  for (char c : input) {
+    if (c == '\'' || c == ' ') continue;
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (c >= 'a' && c <= 'z') { digits += kDigitOf[c - 'a']; mask += c; }
+    else if (c >= '2' && c <= '9') { digits += c; mask += '?'; }
+    else return nullptr;
+  }
+  if (digits.empty() || digits.size() > 32) return nullptr;
+  Segment by_digits(segment.start, segment.start + digits.size());
+  by_digits.tags = segment.tags;
+  auto words = Query(digits, by_digits);
+  auto kept = New<FifoTranslation>();
+  bool exact_spelled = false;
+  const bool all_picked = mask.find('?') == string::npos;
+  for (int n = 0; words && !words->exhausted() && n < 300; ++n, words->Next()) {
+    auto candidate = words->Peek();
+    auto genuine = Candidate::GetGenuineCandidate(candidate);
+    const string& text = genuine ? genuine->text() : candidate->text();
+    if (candidate->end() != by_digits.end || text.size() < mask.size()) continue;
+    bool fits = true;
+    for (size_t i = 0; i < mask.size() && fits; ++i) {
+      char c = text[i];
+      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+      fits = mask[i] == '?' || c == mask[i];
+    }
+    if (!fits) continue;
+    if (text.size() == mask.size() && all_picked) exact_spelled = true;
+    candidate->set_end(segment.end);
+    if (genuine && genuine != candidate) genuine->set_end(segment.end);
+    kept->Append(candidate);
+  }
+  if (all_picked && !exact_spelled) {
+    // 词典里没有的字母串（tg）：原样给一个候选，按数字码记进用户词典，选过以后按 84 就会出来。
+    auto entry = New<DictEntry>();
+    entry->text = mask;
+    entry->custom_code = digits + " ";
+    entry->preedit = mask;
+    auto phrase = New<Phrase>(language(), "table", segment.start, segment.end, entry);
+    phrase->set_quality(initial_quality_);
+    kept->Append(phrase);
+  }
+  return kept;
+}
+
 an<Translation> T9EnglishTranslator::Query(const string& input, const Segment& segment) {
+  if (letter_picks_ && input.find_first_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") != string::npos)
+    return QueryLetterPicks(input, segment);
   an<Translation> exact =
       New<EnglishLearningTranslation>(TableTranslator::Query(input, segment), exact_quality_,
                                       common_short_quality_, common_short_min_count_);

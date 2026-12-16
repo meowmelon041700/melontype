@@ -1,7 +1,8 @@
 # CyIME 自定义版：英文九键。按数字键出英文单词，从候选里选词上屏；空格上屏首选，回车上屏首选的字母。
 # 词典 cyime_t9_english_words 是英文单词方案（cyime_english）的完整词表换成数字键（由构建生成），
 # 常用词按 english.txt 的词频排在前面，选过的词往前排（用户词典）。
-# 九键处理器不出拼音左栏（t9/left_panel_mode: none），左栏照常是快捷符号。
+# 左栏列出第一个没定的键上的字母（t9/left_panel_mode: letters），点一个定一位；候选只留那几位对得上的词，
+# 全部点完而词典里没有（tg）就原样给出，选过以后记进用户词典，下次按数字键就出来。
 # 在九键里拼出来、回车上屏的字母串也会再出来（lua/cyime_t9_en_memory.lua）。
 schema:
   schema_id: cyime_english_t9
@@ -46,18 +47,18 @@ engine:
     - t9_english_translator@t9_english
   filters:
     - t9_filter
-    - lua_filter@*cyime_t9_en_memory
+    - lua_filter@*cyime_t9_en_memory@letters
     - uniquifier
 
 speller:
-  alphabet: "9876543210"
+  alphabet: "abcdefghijklmnopqrstuvwxyz9876543210"
   initials: "98765432"
   delimiter: " '"
   algebra: []
 
 t9:
-  # 英文没有音节：左栏不出拼音，候选上方显示首选的拼写。
-  left_panel_mode: none
+  # 英文没有音节：左栏列出字母，逐位点选。
+  left_panel_mode: letters
   isDisplayOriginalPreedit: false
 
 t9_english:
@@ -68,6 +69,8 @@ t9_english:
   initial_quality: 1
   comment_format: []
   digit_suffixes: false
+  # 左栏点过的字母按位过滤候选（t9_english_translator.cc QueryLetterPicks）。
+  letter_picks: true
   # 按到第 4 个键起，给出以所按键开头的最常用的 5 个词（4355 出 hell、hello…），排在整词之后。
   completion_limit: 5
 

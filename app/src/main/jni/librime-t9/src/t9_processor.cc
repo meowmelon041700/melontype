@@ -1552,6 +1552,14 @@ void T9Processor::GetFirstSyllableOptions(const std::string& digits, int max_res
         out.clear();
         return;
     }
+    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kLetters) {
+        // 英文九键（自定义版）：只列第一个键上的字母，每个占一位（"g|1"）。
+        static const char* const kKeyLetters[10] = {"", "", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"};
+        out.clear();
+        if (digits.empty() || digits[0] < '2' || digits[0] > '9') return;
+        for (const char* l = kKeyLetters[digits[0] - '0']; *l; ++l) out.push_back(std::string(1, *l) + "|1");
+        return;
+    }
     t9_panel_state::GetFirstSyllableOptions(digits, max_results, out);
 }
 

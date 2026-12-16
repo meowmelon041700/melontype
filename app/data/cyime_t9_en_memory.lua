@@ -60,7 +60,9 @@ local function filter(input, env)
     local context = env.engine.context
     local seg = context.composition:back()
     local typed = seg and context.input:sub(seg.start + 1, seg._end):gsub("[' ]", "") or ""
-    if #typed < 2 or #typed > 40 or not typed:match("^[%a2-9]+$") or not typed:match("%d") then
+    -- 英文九键（@letters）字母全点完也找；中文九键全是字母是拼好的拼音，不找。
+    if #typed < 2 or #typed > 40 or not typed:match("^[%a2-9]+$") or
+            (env.name_space ~= "letters" and not typed:match("%d")) then
         for cand in input:iter() do yield(cand) end
         return
     end
