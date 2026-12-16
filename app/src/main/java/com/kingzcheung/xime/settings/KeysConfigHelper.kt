@@ -760,7 +760,7 @@ object KeysConfigHelper {
 
     /** 查询方案声明的键盘 section（任意类型，含代码布局），未声明返回 null。 */
     fun boundSectionForSchema(schemaId: String): String? = chosenSection(schemaId) ?: _schemaSectionBindings[schemaId]
-        ?: "t9".takeIf { DoublePinyinSchemes.isT9(schemaId) } ?: generatedSection(schemaId)
+        ?: "t9".takeIf { DoublePinyinSchemes.isT9(schemaId) || schemaId == InputModes.ENGLISH_T9 } ?: generatedSection(schemaId)
 
     /**
      * 由键位表生成的双拼 14 键版本不写进 xime.yaml，用 14 键小鹤双拼的布局；用户在 xime.custom.yaml

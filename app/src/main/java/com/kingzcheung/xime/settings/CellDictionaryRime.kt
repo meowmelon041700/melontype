@@ -23,7 +23,7 @@ object CellDictionaryRime {
     /** 英文单词方案（cyime_english）：导入词库里的英文词直接挂 table_translator@cyime_cells_en，不依赖中文键盘的「分类词库英文候选」开关。 */
     internal fun usesEnglishCells(profile: InputProfile): Boolean = profile.language == InputLanguage.ENGLISH &&
         profile.mode == InputMode.KEYBOARD && profile.engineProfile is EngineProfile.Rime &&
-        profile.scheme == InputScheme.WORDS
+        profile.scheme == InputScheme.WORDS && profile.layout.kind != LayoutKind.T9 // 英文九键（自定义版）按数字键查，字母词表用不上
 
     internal fun packName(dictionary: String): String = "user_cyime_cells_" +
         CellDictionaryStore.digest(dictionary.toByteArray()).take(16)

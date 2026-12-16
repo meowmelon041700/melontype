@@ -1,0 +1,84 @@
+# CyIME 自定义版：英文九键。按数字键出英文单词，从候选里选词上屏；空格上屏首选，回车上屏首选的字母。
+# 词典 cyime_t9_english_words 是英文单词方案（cyime_english）的完整词表换成数字键（由构建生成），
+# 常用词按 english.txt 的词频排在前面，选过的词往前排（用户词典）。
+# 九键处理器不出拼音左栏（t9/left_panel_mode: none），左栏照常是快捷符号。
+# 在九键里拼出来、回车上屏的字母串也会再出来（lua/cyime_t9_en_memory.lua）。
+schema:
+  schema_id: cyime_english_t9
+  name: 英文九键
+  version: "1"
+  author:
+    - Cyletix
+  description: |
+    英文九键：每个字母按它所在的数字键，候选给出整词，按到第 4 个键起也给出以所按键开头的常用词。
+  language: en
+  input_scheme: words
+  dependencies:
+    - cyime_t9_english_words
+
+switches:
+  - name: ascii_mode
+    states: [ 词, ABC ]
+    reset: 0
+  - name: full_shape
+    states: [ 半角, 全角 ]
+  - name: ascii_punct
+    reset: 1
+    states: [ 。，, ．， ]
+
+engine:
+  processors:
+    - t9_processor
+    - ascii_composer
+    - key_binder
+    - speller
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - ascii_segmentor
+    - abc_segmentor
+    - punct_segmentor
+    - fallback_segmentor
+  translators:
+    - punct_translator
+    - t9_english_translator@t9_english
+  filters:
+    - t9_filter
+    - lua_filter@*cyime_t9_en_memory
+    - uniquifier
+
+speller:
+  alphabet: "9876543210"
+  initials: "98765432"
+  delimiter: " '"
+  algebra: []
+
+t9:
+  # 英文没有音节：左栏不出拼音，候选上方显示首选的拼写。
+  left_panel_mode: none
+  isDisplayOriginalPreedit: false
+
+t9_english:
+  dictionary: cyime_t9_english_words
+  enable_completion: false
+  enable_sentence: false
+  enable_user_dict: true
+  initial_quality: 1
+  comment_format: []
+  digit_suffixes: false
+  # 按到第 4 个键起，给出以所按键开头的最常用的 5 个词（4355 出 hell、hello…），排在整词之后。
+  completion_limit: 5
+
+key_binder:
+  import_preset: default
+  bindings:
+    - { when: has_menu, accept: 1, send: apostrophe }
+
+editor:
+  bindings:
+    space: confirm
+
+punctuator:
+  import_preset: default

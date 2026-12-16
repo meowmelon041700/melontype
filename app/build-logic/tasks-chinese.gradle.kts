@@ -724,6 +724,8 @@ val prepareChineseDictionaries by tasks.registering {
             listOf("en_ext", "en").flatMap { File(root, "en_dicts/$it.dict.yaml").readLines() },
             file("src/main/assets/english_contractions.txt").readLines(),
             extraMixed.map { it[0] }.filter { w -> w.all { it in 'A'..'Z' || it in 'a'..'z' } }))
+        // 英文九键（自定义版，assets/rime_chinese/cyime_english_t9.schema.yaml）：同一份英文单词表，编码换成数字键。
+        File(root, "cyime_t9_english_words.dict.yaml").writeText(t9EnglishWords(File(root, "cyime_english.dict.yaml").readLines()))
 
         // Same engine, dictionary and options as Chinese26; only the keyboard arrangement differs.
         // A sentence-final particle (吧, 呗, 呢…, app/data/sentence_final_particles.txt) is penalised as the first
@@ -1588,3 +1590,27 @@ val prepareChineseDictionaries by tasks.registering {
     }
 }
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(prepareChineseDictionaries) }
+
+/**
+ * 英文九键（自定义版）的词典：把英文单词方案词典（cyime_english.dict.yaml）的每行「词 编码 权重」换成数字键编码
+ * （hello → 43556），撇号不占键；同一个词同一串键只留权重最大的一行。
+ */
+fun t9EnglishWords(englishDict: List<String>): String {
+    val digits = "22233344455566677778889999"
+    val rows = linkedMapOf<String, Int>()
+    var body = false
+    for (line in englishDict) {
+        if (line.trim() == "...") { body = true; continue }
+        if (!body || line.startsWith("#")) continue
+        val fields = line.split('\t')
+        if (fields.size < 2) continue
+        val letters = fields[1].lowercase(java.util.Locale.ROOT).filter { it != '\'' }
+        if (letters.isEmpty() || letters.any { it !in 'a'..'z' }) continue
+        val code = letters.map { digits[it - 'a'] }.joinToString("")
+        rows.merge(fields[0] + "\t" + code, fields.getOrNull(2)?.toIntOrNull() ?: 1, ::maxOf)
+    }
+    check(rows.containsKey("hello\t43556") && (rows.containsKey("I\t4") || rows.containsKey("i\t4"))) { "English words for nine keys missing" }
+    return "# Generated from cyime_english.dict.yaml (english.txt and rime-ice en_dicts); licenses retained alongside sources.\n" +
+        "---\nname: cyime_t9_english_words\nversion: \"1\"\nsort: by_weight\n...\n" +
+        rows.entries.joinToString("\n", postfix = "\n") { it.key + "\t" + it.value }
+}

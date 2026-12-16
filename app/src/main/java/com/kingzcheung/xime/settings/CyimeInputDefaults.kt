@@ -12,7 +12,8 @@ object CyimeInputDefaults {
      * 「已安装的方案」里关着也直接列出、不收进「其他已安装方案（高级）」的。
      * 英文单词方案（11-09）也在这里：关着也列在「语言与方案」英文的方案里，点了才启用，不加进默认启用。
      */
-    val listedWhenOff: List<String> get() = recommended + "pinyin_14jian" + doublePinyin + shapeAndStroke + InputModes.ENGLISH_WORDS
+    val listedWhenOff: List<String> get() = recommended + "pinyin_14jian" + doublePinyin + shapeAndStroke + InputModes.ENGLISH_WORDS +
+        InputModes.ENGLISH_T9
 
     /**
      * 形码、笔画、注音（用户 11-04：收在「其他已安装方案」里，以为没有）：随包的仓颉、速成、笔画、注音和下载后的五笔
@@ -23,7 +24,7 @@ object CyimeInputDefaults {
      * 只给别的方案查表用的方案，不在方案列表里出现：双拼辅助码的形码表（SpellingPatches.AuxCode）、
      * 小鹤音形自带的单字反查和拼字表（flypydz、flypyok，CuratedRimeSchemes.flypy）。
      */
-    val dependencies = setOf("cyime_t9_english", "cyime_k14_english", "cyime_cn_en", "cyime_omission", "cyime_letter_swap",
+    val dependencies = setOf("cyime_t9_english", "cyime_t9_english_words", "cyime_k14_english", "cyime_cn_en", "cyime_omission", "cyime_letter_swap",
         "cyime_digit_edit", "cyime_digit_tap", "melt_eng", "radical_pinyin", "numbers", "handwriting", "stroke_phrase",
         "flypydz", "flypyok") + SpellingPatches.AuxCode.schemaIds
 

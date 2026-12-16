@@ -179,7 +179,7 @@ object InputProfiles {
     private fun describeBackend(id: String): InputProfile {
         val inputScheme = DoublePinyinSchemes.importedLayoutScheme(id) ?: when {
             id == InputModes.ENGLISH || LetterLanguage.ofSchema(id) != null -> InputScheme.DIRECT
-            id == InputModes.ENGLISH_WORDS -> InputScheme.WORDS
+            id == InputModes.ENGLISH_WORDS || id == InputModes.ENGLISH_T9 -> InputScheme.WORDS
             id in pinyinIds || CustomKeyboardLayouts.isCustom(id) -> InputScheme.PINYIN
             id in doublePinyinIds || DoublePinyinSchemes.isGenerated(id) -> InputScheme.DOUBLE_PINYIN
             id in wubiIds -> InputScheme.WUBI
@@ -192,7 +192,7 @@ object InputProfiles {
             else -> InputScheme.EXTERNAL
         }
         val inputLanguage = when {
-            id == InputModes.ENGLISH || id == InputModes.ENGLISH_WORDS -> InputLanguage.ENGLISH
+            id == InputModes.ENGLISH || id == InputModes.ENGLISH_WORDS || id == InputModes.ENGLISH_T9 -> InputLanguage.ENGLISH
             LetterLanguage.ofSchema(id) != null -> LetterLanguage.ofSchema(id)!!.language
             inputScheme in setOf(InputScheme.ROMAJI, InputScheme.KANA) -> InputLanguage.JAPANESE
             inputScheme in setOf(InputScheme.PINYIN, InputScheme.DOUBLE_PINYIN, InputScheme.WUBI,
@@ -201,7 +201,7 @@ object InputProfiles {
             else -> InputLanguage.UNSPECIFIED
         }
         val layout = when {
-            id == "t9_pinyin" || id == "t9" || DoublePinyinSchemes.isT9(id) -> InputLayout.T9
+            id == "t9_pinyin" || id == "t9" || id == InputModes.ENGLISH_T9 || DoublePinyinSchemes.isT9(id) -> InputLayout.T9
             id == "pinyin_14jian" || DoublePinyinSchemes.isK14(id) -> InputLayout.MERGED14
             id == "pinyin_17jian" -> InputLayout("qwerty_17", "17键", LayoutKind.MERGED)
             id == "pinyin_18jian" -> InputLayout("qwerty_18", "18键", LayoutKind.MERGED)
