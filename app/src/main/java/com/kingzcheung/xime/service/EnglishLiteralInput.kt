@@ -155,3 +155,22 @@ internal fun sentenceStartsAfterOpener(before: CharSequence?): Boolean {
     while (k >= 0 && before[k].isLetter()) k--
     return k < 0 || before[k] != '.'
 }
+
+/**
+ * 英文九键句首（自定义版）：光标前 [before] 为空、以换行结尾，或空白前是 . ? ! 。？！（中间可隔引号、括号）。
+ * 紧挨着字（没空格）不算句首；a.m. 这类点后面直接跟字母的不算。
+ */
+internal fun t9SentenceStartIn(before: CharSequence): Boolean {
+    if (before.isEmpty()) return true
+    if (before.last() == '\n') return true
+    if (!before.last().isWhitespace()) return false
+    var i = before.length
+    while (i > 0 && before[i - 1].isWhitespace()) {
+        if (before[i - 1] == '\n') return true
+        i--
+    }
+    if (i == 0) return true
+    while (i > 0 && before[i - 1] in SENTENCE_CLOSERS) i--
+    if (i == 0) return false
+    return before[i - 1] in ".?!。？！…"
+}

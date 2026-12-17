@@ -365,7 +365,7 @@ ProcessResult T9Processor::HandleBackspace() {
 void T9Processor::SelectPinyinDirect(const std::string& pinyin, int digit_length) {
     // 英文/词级预测方案（kNone）：左侧无音节候选，左选点击是无效操作。
     // 防御性 no-op——UI 在 kNone 时本就不渲染左栏候选，此处兜底防旧状态误触。
-    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kNone) {
+    if (PanelMode() == t9_panel_state::LeftPanelMode::kNone) {
         T9LOG("SelectPinyinDirect: left panel disabled (word-based schema), ignore '%s'",
               pinyin.c_str());
         return;
@@ -767,6 +767,16 @@ T9SyllableCode T9Processor::FindPhraseCode(
         }
     }
     return {};
+}
+
+// 英文九键左栏选字母（自定义版）：设置里关掉时（选项 _cyime_t9_letters_off）左栏和英文方案原来一样只列标点。
+// 长按选字母（FixLetter）不受影响。
+t9_panel_state::LeftPanelMode T9Processor::PanelMode() const {
+    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kLetters && engine_ && engine_->context() &&
+        engine_->context()->get_option("_cyime_t9_letters_off")) {
+        return t9_panel_state::LeftPanelMode::kNone;
+    }
+    return left_panel_mode_;
 }
 
 // 无痕（用户开关或敏感输入框）：不写用户词典；撤销与捕获清理照常进行，只是跳过落盘。
@@ -1577,11 +1587,11 @@ std::string T9Processor::GetRemainingDigits() const {
 void T9Processor::GetFirstSyllableOptions(const std::string& digits, int max_results,
                                            std::vector<std::string>& out) const {
     // 英文/词级预测方案（kNone）：不生成拼音音节候选（Kotlin firstOptions 为空）。
-    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kNone) {
+    if (PanelMode() == t9_panel_state::LeftPanelMode::kNone) {
         out.clear();
         return;
     }
-    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kLetters) {
+    if (PanelMode() == t9_panel_state::LeftPanelMode::kLetters) {
         // 英文九键（自定义版）：只列第一个键上的字母，每个占一位（"g|1"）。
         static const char* const kKeyLetters[10] = {"", "", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"};
         out.clear();
@@ -1607,7 +1617,7 @@ int T9Processor::GetAndConsumeUndoneRightCommitCount() {
 void T9Processor::GetLeftPanelState(LeftPanelStateData& out) const {
     // 英文/词级预测方案（kNone）：左栏直接空闲（Kotlin 落到 "，。？！" 空闲态），
     // 不展示拼音音节候选。
-    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kNone) {
+    if (PanelMode() == t9_panel_state::LeftPanelMode::kNone) {
         out = LeftPanelStateData();  // 默认构造：kIdle + 全空
         return;
     }
@@ -1617,7 +1627,7 @@ void T9Processor::GetLeftPanelState(LeftPanelStateData& out) const {
 }
 
 std::string T9Processor::GetLeftPanelState() const {
-    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kNone) {
+    if (PanelMode() == t9_panel_state::LeftPanelMode::kNone) {
         return "IDLE;;;;;0";
     }
     T9PanelStateContext ctx(input_buffer_, state_machine_,
@@ -1650,7 +1660,7 @@ void T9Processor::ReplaceFullPinyin(const std::string& pinyin) {
 }
 
 bool T9Processor::ReplaceEditableSuffix(const std::string& pinyin) {
-    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kNone ||
+    if (PanelMode() == t9_panel_state::LeftPanelMode::kNone ||
         !undo_model_.ReplaceEditableSuffix(pinyin)) return false;
     input_buffer_ = undo_model_.ToBuffer();
     original_digit_sequence_ = input_buffer_.digit_sequence;

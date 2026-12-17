@@ -34,8 +34,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.KeyboardCapslock
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
@@ -1012,19 +1010,34 @@ private fun T9ActionColumn(
         val arrowOnly = LocalKeyboardInputPreferences.current.t9SpaceSwipeUpZero && !nextCandidate
         val onCursorMove = LocalKeyboardInputActions.current.onCursorMove
         // 英文九键（自定义版）：0 键换成 Shift，点一下首字母大写、再点锁定大写、再点关；0 改成在这个键上上滑。
-        val englishShift = uiState.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.ENGLISH
+        // 设置「英文九键 › 0 键当大小写键」关了就照原样是 0 键。图标和 26 键的 Shift 同一套。
+        val shiftContext = androidx.compose.ui.platform.LocalContext.current
+        var shiftSetting by remember { mutableStateOf(com.kingzcheung.xime.settings.T9EnglishSettings.shiftKey(shiftContext)) }
+        androidx.compose.runtime.DisposableEffect(shiftContext) {
+            val prefs = com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(shiftContext)
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == com.kingzcheung.xime.settings.T9EnglishSettings.SHIFT_KEY)
+                    shiftSetting = com.kingzcheung.xime.settings.T9EnglishSettings.shiftKey(shiftContext)
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        val englishShift = shiftSetting &&
+            uiState.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.ENGLISH
+        androidx.compose.runtime.LaunchedEffect(englishShift) {
+            if (!englishShift) com.kingzcheung.xime.service.T9EnglishShift.state.intValue = com.kingzcheung.xime.service.T9EnglishShift.OFF
+        }
         if (englishShift && !mergeZero) {
             val shift = com.kingzcheung.xime.service.T9EnglishShift.state.intValue
-            val shiftLabel = when (shift) {
-                com.kingzcheung.xime.service.T9EnglishShift.ONCE -> "大写"
-                com.kingzcheung.xime.service.T9EnglishShift.LOCK -> "锁定"
-                else -> "小写"
+            val shiftMode = when (shift) {
+                com.kingzcheung.xime.service.T9EnglishShift.ONCE -> com.kingzcheung.xime.viewmodel.ShiftMode.SINGLE
+                com.kingzcheung.xime.service.T9EnglishShift.LOCK -> com.kingzcheung.xime.viewmodel.ShiftMode.CAPS
+                else -> com.kingzcheung.xime.viewmodel.ShiftMode.OFF
             }
             NineKeyButton(
                 isTypingKey = false,
-                digit = "", letters = shiftLabel,
-                icon = rememberVectorPainter(if (shift == com.kingzcheung.xime.service.T9EnglishShift.LOCK)
-                    Icons.Filled.KeyboardCapslock else Icons.Filled.ArrowUpward),
+                digit = "", letters = "",
+                icon = rememberVectorPainter(ShiftKeyIcons.forMode(shiftMode)),
                 onClick = { com.kingzcheung.xime.service.T9EnglishShift.tap() },
                 backgroundColor = if (shift == com.kingzcheung.xime.service.T9EnglishShift.OFF) keyBackgroundColor
                     else androidx.compose.ui.graphics.lerp(keyBackgroundColor, keyTextColor, 0.35f),

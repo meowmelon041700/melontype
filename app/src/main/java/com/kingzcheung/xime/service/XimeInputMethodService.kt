@@ -1539,7 +1539,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.JAPANESE_KANJI_KEY,
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.KOREAN_HANJA_KEY,
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.CANTONESE_CHARACTERS_KEY,
-                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.MIXED_INPUT_KEY -> inputCommands.submit {
+                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.MIXED_INPUT_KEY,
+                // 英文九键几项（自定义版）：左栏选字母、选过的词排前面、中文九键字母串写成引擎选项。
+                com.kingzcheung.xime.settings.T9EnglishSettings.LETTER_RAIL_KEY,
+                com.kingzcheung.xime.settings.T9EnglishSettings.LEARN_PICKS_KEY,
+                com.kingzcheung.xime.settings.T9EnglishSettings.CHINESE_T9_LETTERS_KEY -> inputCommands.submit {
                     if (sessionController.applyCandidateOptions(persist = true)) withContext(Dispatchers.Main) { updateUI() }
                 }
                 SettingsPreferences.KEY_KEY_SHAPE -> {
@@ -1575,7 +1579,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 SettingsPreferences.KEY_CHINESE_PREDICTION -> onPredictionSettingChanged()
                 SettingsPreferences.KEY_DIRECT_COMPLETION, EnglishPhrases.PREF_KEY,
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_CAPITAL_I_KEY,
-                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_TYPO_CORRECTION_KEY -> keyRouter.refreshDirectWordCompletion()
+                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_TYPO_CORRECTION_KEY -> {
+                    keyRouter.refreshDirectWordCompletion()
+                    // 「英文补全建议」也管英文九键的补全（引擎选项 _cyime_t9_en_completion_off）。
+                    if (key == SettingsPreferences.KEY_DIRECT_COMPLETION) inputCommands.submit {
+                        if (sessionController.applyCandidateOptions(persist = true)) withContext(Dispatchers.Main) { updateUI() }
+                    }
+                }
                 SettingsPreferences.KEY_SMART_PREDICTION_ENABLED -> {
                     onPredictionSettingChanged()
                     keyRouter.refreshDirectWordCompletion()

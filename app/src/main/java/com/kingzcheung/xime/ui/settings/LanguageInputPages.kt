@@ -6,6 +6,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.twotone.AlternateEmail
+import androidx.compose.material.icons.twotone.Abc
+import androidx.compose.material.icons.twotone.Dialpad
+import androidx.compose.material.icons.twotone.History
+import androidx.compose.material.icons.twotone.KeyboardCapslock
 import androidx.compose.material.icons.twotone.EmojiEmotions
 import androidx.compose.material.icons.twotone.FontDownload
 import androidx.compose.material.icons.twotone.Functions
@@ -60,6 +64,7 @@ fun EnglishInputSettingsContent(onBack: () -> Unit) {
             state = list, verticalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = keyboardPreviewContentPadding()) {
             item(key = "english-input") { EnglishInputSection() }
+            item(key = "english-nine-key") { EnglishNineKeySection() }
         }
     }
 }
@@ -187,6 +192,39 @@ private fun LeaveEnglishOnOpenToggle() {
             on = it
             prefs.edit().putBoolean(com.kingzcheung.xime.settings.LeaveEnglishOnOpen.PREF_KEY, it).apply()
         })
+}
+
+/** 英文九键（自定义版）：每项默认开，关了和原版一样。 */
+@Composable
+private fun EnglishNineKeySection() {
+    val context = LocalContext.current
+    val s = com.kingzcheung.xime.settings.T9EnglishSettings
+    var rail by remember { mutableStateOf(s.letterRail(context)) }
+    var picks by remember { mutableStateOf(s.learnPicks(context)) }
+    var shift by remember { mutableStateOf(s.shiftKey(context)) }
+    var caps by remember { mutableStateOf(s.sentenceCaps(context)) }
+    var letters by remember { mutableStateOf(s.chineseT9Letters(context)) }
+    SettingsSection(title = "英文九键") {
+        SettingsToggleItem(Icons.TwoTone.Dialpad, "左栏选字母",
+            "按键后左栏列出这个键的字母，点一个定一位，拼出词库里没有的词",
+            checked = rail, onCheckedChange = { rail = it; s.set(context, s.LETTER_RAIL_KEY, it) })
+        HorizontalDivider()
+        SettingsToggleItem(Icons.TwoTone.History, "选过的词排在前面",
+            "选过 then，下次按 8436 先出 then；长按候选可删掉",
+            checked = picks, onCheckedChange = { picks = it; s.set(context, s.LEARN_PICKS_KEY, it) })
+        HorizontalDivider()
+        SettingsToggleItem(Icons.TwoTone.KeyboardCapslock, "0 键当大小写键",
+            "点一下下一个词首字母大写，再点锁定大写；0 在这个键上上滑",
+            checked = shift, onCheckedChange = { shift = it; s.set(context, s.SHIFT_KEY, it) })
+        HorizontalDivider()
+        SettingsToggleItem(Icons.TwoTone.FontDownload, "句首自动大写",
+            "输入框开头、句号问号后选的词首字母大写；只管英文九键",
+            checked = caps, onCheckedChange = { caps = it; s.set(context, s.SENTENCE_CAPS_KEY, it) })
+        HorizontalDivider()
+        SettingsToggleItem(Icons.TwoTone.Abc, "中文九键记住字母串",
+            "中文九键里点左栏拼出字母、按回车上屏的（如 oioi、tg），下次按同样的键给出",
+            checked = letters, onCheckedChange = { letters = it; s.set(context, s.CHINESE_T9_LETTERS_KEY, it) })
+    }
 }
 
 @Composable

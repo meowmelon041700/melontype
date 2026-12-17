@@ -83,7 +83,14 @@ local function filter(input, env)
         for cand in input:iter() do yield(cand) end
         return
     end
-    local words = load_words(env.name_space == "letters")
+    -- 设置里关了「选过的词排在前面」（英文九键）或「中文九键记住字母串」时不出记住的词。
+    local letters = env.name_space == "letters"
+    if (letters and context:get_option("_cyime_t9_en_picks_off")) or
+            (not letters and context:get_option("_cyime_t9_letters_memory_off")) then
+        for cand in input:iter() do yield(cand) end
+        return
+    end
+    local words = load_words(letters)
     local exact, prefixes, seen = nil, {}, {}
     for i = #words, 1, -1 do
         local w = words[i]

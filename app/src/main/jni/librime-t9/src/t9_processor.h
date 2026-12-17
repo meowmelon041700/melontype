@@ -320,6 +320,8 @@ private:
     // kNone（英文/词级预测方案）：左栏返回 IDLE、首音节候选为空、左选 no-op。
     t9_panel_state::LeftPanelMode left_panel_mode_ =
         t9_panel_state::LeftPanelMode::kPinyin;
+    // 实际生效的左栏模式：英文九键关了「左栏选字母」时 kLetters 当 kNone。
+    t9_panel_state::LeftPanelMode PanelMode() const;
 
     // ── 用户词典调频（对齐全键盘 Memorize 机制，2026-08-11）──
     // 通过组件池与主翻译器（script_translator）共享 Table/Prism/db：

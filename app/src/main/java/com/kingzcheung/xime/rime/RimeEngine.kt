@@ -2294,7 +2294,7 @@ class RimeEngine {
             if (!nativeExportUserDictForUndo(snapshotFile.path)) return@runCatching null
             val dir = File(userDataDir)
             val english = listOf(EnglishWordMemory.FILE_NAME, EnglishWordMemory.DEMOTED_FILE_NAME,
-                SentenceBlockList.FILE_NAME).associateWith { name ->
+                SentenceBlockList.FILE_NAME, EnglishWordMemory.T9_PICKS_FILE_NAME).associateWith { name ->
                 File(dir, name).takeIf { it.isFile }?.readBytes()
             }
             val pin = nativeCandidatePinInfo(expectedText)?.takeIf { it.getOrNull(0) == 1 }?.getOrElse(1) { 0 }

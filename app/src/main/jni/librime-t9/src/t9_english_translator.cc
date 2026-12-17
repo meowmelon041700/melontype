@@ -7,6 +7,8 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <rime/context.h>
+#include <rime/engine.h>
 #include <rime/deployer.h>
 #include <rime/segmentation.h>
 #include <rime/service.h>
@@ -224,7 +226,10 @@ an<Translation> T9EnglishTranslator::Query(const string& input, const Segment& s
   }
   // CyIME: a few common words starting with the typed keys, after the whole words: English typed
   // half way shows up as on 26 keys. From 4 keys on, so short inputs stay Chinese.
-  if (completion_limit_ > 0 && input.size() >= static_cast<size_t>(std::max(1, completion_min_keys_)) && input.size() <= 32 &&
+  // 英文九键（letter_picks）的补全跟设置里的「英文补全建议」走（选项 _cyime_t9_en_completion_off）。
+  const bool completion_off = letter_picks_ && engine_ && engine_->context() &&
+                              engine_->context()->get_option("_cyime_t9_en_completion_off");
+  if (!completion_off && completion_limit_ > 0 && input.size() >= static_cast<size_t>(std::max(1, completion_min_keys_)) && input.size() <= 32 &&
       input.find_first_not_of(completion_keys_) == string::npos && segment.HasAnyTagIn(tags_) &&
       dict_ && dict_->loaded()) {
     DictEntryIterator iter;

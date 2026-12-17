@@ -10,6 +10,7 @@ object ChineseSchemas {
     val ids = listOf("t9_pinyin", "rime_ice", "pinyin_14jian", "double_pinyin_flypy", "double_pinyin_flypy_14jian") + BuiltinLetterLayouts.ids
     private const val ADDED = "cyime_chinese_defaults_v1"
     private const val DOUBLE_PINYIN_ADDED = "cyime_double_pinyin_defaults_v1"
+    private const val ENGLISH_T9_ADDED = "melon_english_t9_default_v1"
 
     /** Only known, unedited predecessor bytes may migrate; personal/market ownership wins above. */
     internal fun isPreviousMergedBuiltin(path: String, bytes: ByteArray): Boolean {
@@ -138,7 +139,22 @@ object ChineseSchemas {
     /** 一次整理旧默认和重复模式，之后用户的启停选择继续有效。 */
     @Synchronized
     fun addOnFirstUpgrade(context: Context, enabled: List<String>): List<String> =
-        addDoublePinyinDefaults(context, addChineseDefaults(context, enabled))
+        addEnglishT9Default(context, addDoublePinyinDefaults(context, addChineseDefaults(context, enabled)))
+
+    /**
+     * 英文九键（自定义版）补进已启用方案一次，和英文 26 键一样装上就能在「语言与方案 › 英文」里选，
+     * 不用先去方案管理打开。之后在方案管理里关掉仍有效。
+     */
+    private fun addEnglishT9Default(context: Context, enabled: List<String>): List<String> {
+        val prefs = SettingsPreferences.getPrefsPublic(context)
+        if (prefs.getBoolean(ENGLISH_T9_ADDED, false) || !prefs.getBoolean(ADDED, false)) return enabled
+        val rimeDir = SchemaManager.getRimeDir(context)
+        if (!java.io.File(rimeDir, "${InputModes.ENGLISH_T9}.schema.yaml").exists()) return enabled
+        val updated = if (InputModes.ENGLISH_T9 in enabled) enabled else enabled + InputModes.ENGLISH_T9
+        if (updated != enabled) SchemaManager.setEnabledSchemas(context, updated)
+        prefs.edit().putBoolean(ENGLISH_T9_ADDED, true).apply()
+        return updated
+    }
 
     /**
      * 内置双拼升级时补进方案栏一次；之后在双拼方案页隐藏仍有效。新装的人接着会在「按设备推荐配置」里被问用哪种双拼，

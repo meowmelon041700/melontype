@@ -721,6 +721,12 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             // 14 键打字时的邻键纠错（固定键位表，见 pinyin_14jian 的 cyime_merged_key_neighbors）跟「邻键纠错」走。
             add("_cyime_merged_neighbor_off" to !neighbor)
             add("_cyime_l_letter" to lLetter)
+            // 英文九键和九键字母串（自定义版，设置在「英文输入 › 英文九键」）。选项为真 = 关。
+            val t9 = com.kingzcheung.xime.settings.T9EnglishSettings
+            add("_cyime_t9_letters_off" to !t9.letterRail(service))
+            add("_cyime_t9_en_picks_off" to !t9.learnPicks(service))
+            add("_cyime_t9_letters_memory_off" to !t9.chineseT9Letters(service))
+            add("_cyime_t9_en_completion_off" to !SettingsPreferences.isDirectWordCompletionEnabled(service))
         }
         var changed = false
         for ((name, value) in options) {

@@ -160,7 +160,23 @@ object EnglishWordMemory {
     /** Long-press delete forgets the word in every spelling; false when it was never remembered. */
     @Synchronized
     fun forget(rimeDir: File, text: String): Boolean {
-        val file = File(rimeDir, FILE_NAME)
+        // 英文九键选过的词（自定义版）也一起删，长按删候选后不再排第一。
+        val pick = forgetT9Pick(File(rimeDir, T9_PICKS_FILE_NAME), text)
+        return forgetIn(File(rimeDir, FILE_NAME), text) || pick
+    }
+
+    private fun forgetT9Pick(file: File, text: String): Boolean {
+        if (!T9_PICK.matches(text) || !file.exists()) return false
+        return runCatching {
+            val lines = file.readLines().map { it.trim() }.filter { it.isNotEmpty() }
+            val kept = lines.filterNot { it.equals(text, ignoreCase = true) }
+            if (kept.size == lines.size) return false
+            write(file, kept)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun forgetIn(file: File, text: String): Boolean {
         if (!STORED.matches(text) || !file.exists()) return false
         return runCatching {
             val lines = file.readLines()

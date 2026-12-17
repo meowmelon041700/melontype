@@ -1261,8 +1261,22 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         if (T9EnglishShift.active) return T9EnglishShift.apply(word).also { T9EnglishShift.afterCommit() }
         if (word.isEmpty() || !word.first().isLowerCase() || !word.all { it.isLetter() || it == '\'' }) return word
         if (word == "i") return if (SettingsPreferences.getPrefsPublic(service).getBoolean(
-                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_CAPITAL_I_KEY, false) || capitalizeEnglishHere()) "I" else word
-        return if (capitalizeEnglishHere()) word.replaceFirstChar(Char::uppercaseChar) else word
+                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_CAPITAL_I_KEY, false) || englishT9SentenceStart()) "I" else word
+        return if (englishT9SentenceStart()) word.replaceFirstChar(Char::uppercaseChar) else word
+    }
+
+    /**
+     * 英文九键的句首（自定义版）：跟「英文九键 › 句首自动大写」走，不跟 26 键共用的「首字母大写」。
+     * 不问应用的 getCursorCapsMode（有的应用每个词都答“要大写”），自己读光标前的字：
+     * 输入框开头、换行后，或 . ? ! 。？！（后面可跟引号、括号）再加空格之后才算句首。
+     */
+    private fun englishT9SentenceStart(): Boolean {
+        if (!com.kingzcheung.xime.settings.T9EnglishSettings.sentenceCaps(service)) return false
+        val state = service.uiState.value
+        if (state.inputTarget.isInternal || service.editorInputPolicy.field.scoped || service.isSecretEditor() ||
+            service.isTerminalEditor()) return false
+        val before = runCatching { service.editorConnection()?.getTextBeforeCursor(64, 0) }.getOrNull() ?: return false
+        return t9SentenceStartIn(before)
     }
 
     /** 「首字母大写」：英文和西、德、法、意、俄语键盘都按这一个开关（日语英数、密码、终端等除外）。 */
@@ -2421,7 +2435,12 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                             if (!accepted) return@command
                             // English typed by hand (Obsidian) is offered again next time, dictionary or not.
                             // 九键点左栏拼音拼出来的字母串（oioi）回车上屏也记，下次按键再出（lua/cyime_t9_en_memory.lua，自定义版）。
-                            if (if (isT9) input.all { it in 'a'..'z' || it in 'A'..'Z' } else state.remembersEnglishOnEnter(input)) {
+                            // 设置：英文九键跟「选过的词排在前面」，中文九键跟「中文九键记住字母串」。
+                            val t9Remembers = isT9 && input.all { it in 'a'..'z' || it in 'A'..'Z' } &&
+                                if (typesEnglishWords(state.inputProfile, state.isAsciiMode))
+                                    com.kingzcheung.xime.settings.T9EnglishSettings.learnPicks(service)
+                                else com.kingzcheung.xime.settings.T9EnglishSettings.chineseT9Letters(service)
+                            if (if (isT9) t9Remembers else state.remembersEnglishOnEnter(input)) {
                                 val rimeDir = com.kingzcheung.xime.settings.SchemaManager.getRimeDir(service)
                                 val word = if (wordsAutoCapped && typesEnglishWords(state.inputProfile, state.isAsciiMode))
                                     spellingWithoutAutoCap(input) else input
@@ -3967,7 +3986,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             }
             // 英文九键选的词记下来，下次同样的键排第一（自定义版）。记原词，不记句首自动大写后的。
             if (delivered.accepted && isT9 && partialTexts.isEmpty() &&
-                typesEnglishWords(service.uiState.value.inputProfile, service.uiState.value.isAsciiMode))
+                typesEnglishWords(service.uiState.value.inputProfile, service.uiState.value.isAsciiMode) &&
+                com.kingzcheung.xime.settings.T9EnglishSettings.learnPicks(service))
                 com.kingzcheung.xime.settings.EnglishWordMemory.rememberT9Pick(
                     com.kingzcheung.xime.settings.SchemaManager.getRimeDir(service), mergedText)
         } else {
@@ -4469,12 +4489,12 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 com.kingzcheung.xime.settings.LayoutFeature.FORGET_UNDO, ui.inputProfile))
             service.rimeEngine.forgetCandidateUndoable(
                 target.index, snapshot.engineRevision, target.text, global,
-                forgetTypedEnglish = ui.typesEnglishCapitals(), demoteDictionaryEnglish = ui.composesEnglishInChinese(),
+                forgetTypedEnglish = ui.typesEnglishCapitals() || isT9Schema(ui.currentSchemaId), demoteDictionaryEnglish = ui.composesEnglishInChinese(),
                 snapshotFile = forgetUndo.snapshotFile,
             )
         else com.kingzcheung.xime.rime.RimeEngine.ForgetOutcome(service.rimeEngine.forgetCandidateAtRevision(
             target.index, snapshot.engineRevision, target.text, global,
-            forgetTypedEnglish = ui.typesEnglishCapitals(), demoteDictionaryEnglish = ui.composesEnglishInChinese(),
+            forgetTypedEnglish = ui.typesEnglishCapitals() || isT9Schema(ui.currentSchemaId), demoteDictionaryEnglish = ui.composesEnglishInChinese(),
         ), null)
         val result = outcome.result
         FileLogger.i(XimeInputMethodService.TAG,
