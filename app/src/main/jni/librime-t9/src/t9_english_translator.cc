@@ -1,6 +1,7 @@
 #include "t9_english_translator.h"
 #ifndef T9_ALGO_ONLY_BUILD
 #include <algorithm>
+#include <vector>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -123,10 +124,15 @@ class EnglishLearningTranslation : public CacheTranslation {
 };
 }  // namespace
 an<Translation> T9EnglishTranslator::QueryLetterPicks(const string& input, const Segment& segment) {
+  // 输入里：字母 = 左栏点定的字母，数字 = 没定的键，' = 点字母时引擎加的分隔（不算字），
+  // - = 分词键（schema speller/delimiter 第二个字符），在英文九键里当单词里的撇号（4-6 → I'm）。
   static const char kDigitOf[27] = "22233344455566677778889999";
+  static const char* const kKeyLetters[10] = {"", "", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"};
   string digits, mask;  // mask：所点的字母，没点的位置是 '?'
+  std::vector<size_t> apostrophes;  // 撇号前面有几个字母
   for (char c : input) {
     if (c == '\'' || c == ' ') continue;
+    if (c == '-') { if (apostrophes.empty() || apostrophes.back() != digits.size()) apostrophes.push_back(digits.size()); continue; }
     if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     if (c >= 'a' && c <= 'z') { digits += kDigitOf[c - 'a']; mask += c; }
     else if (c >= '2' && c <= '9') { digits += c; mask += '?'; }
@@ -138,39 +144,58 @@ an<Translation> T9EnglishTranslator::QueryLetterPicks(const string& input, const
   auto words = Query(digits, by_digits);
   auto kept = New<FifoTranslation>();
   bool exact_spelled = false;
-  const bool all_picked = mask.find('?') == string::npos;
+  string guide;  // 第一个整词，没点的位置照它给字母
   for (int n = 0; words && !words->exhausted() && n < 300; ++n, words->Next()) {
     auto candidate = words->Peek();
     auto genuine = Candidate::GetGenuineCandidate(candidate);
     const string& text = genuine ? genuine->text() : candidate->text();
-    if (candidate->end() != by_digits.end || text.size() < mask.size()) continue;
-    bool fits = true;
-    for (size_t i = 0; i < mask.size() && fits; ++i) {
-      char c = text[i];
-      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-      fits = mask[i] == '?' || c == mask[i];
+    if (candidate->end() != by_digits.end) continue;
+    // 去掉撇号的字母，和每个撇号前有几个字母
+    string bare;
+    std::vector<size_t> marks;
+    bool letters_only = true;
+    for (char c : text) {
+      if (c == '\'') { marks.push_back(bare.size()); continue; }
+      if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) { letters_only = false; break; }
+      bare += (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
     }
+    if (!letters_only || bare.size() < mask.size()) continue;
+    if (guide.empty() && bare.size() == mask.size()) guide = bare;
+    bool fits = true;
+    for (size_t i = 0; i < mask.size() && fits; ++i) fits = mask[i] == '?' || bare[i] == mask[i];
+    for (size_t a : apostrophes) fits = fits && std::find(marks.begin(), marks.end(), a) != marks.end();
     if (!fits) continue;
-    if (text.size() == mask.size() && all_picked) exact_spelled = true;
+    if (bare.size() == mask.size()) exact_spelled = true;
     candidate->set_end(segment.end);
     if (genuine && genuine != candidate) genuine->set_end(segment.end);
-    // 编码栏显示这个词对应的字母（tg、th…），不显示输入里的分隔撇号（t'g）。
+    // 编码栏显示这个词对应的字母（tg、th…、i'm），不显示引擎里的分隔（t'g）。
     if (auto phrase = As<Phrase>(genuine ? genuine : candidate)) {
-      string shown = text.substr(0, mask.size());
-      for (size_t i = 0; i < shown.size(); ++i) {
-        if (mask[i] != '?') shown[i] = mask[i];
-        else if (shown[i] >= 'A' && shown[i] <= 'Z') shown[i] = static_cast<char>(shown[i] - 'A' + 'a');
+      string shown;
+      size_t letters = 0;
+      for (char c : text) {
+        if (letters >= mask.size() && c != '\'') break;
+        if (c == '\'') { shown += c; continue; }
+        shown += mask[letters] != '?' ? mask[letters] : bare[letters];
+        ++letters;
       }
       phrase->set_preedit(shown);
     }
     kept->Append(candidate);
   }
-  if (all_picked && !exact_spelled) {
-    // 词典里没有的字母串（tg）：原样给一个候选，按数字码记进用户词典，选过以后按 84 就会出来。
+  if (!exact_spelled) {
+    // 词典里没有对得上的整词（tg、tell 后又按了一键）：拼一个候选给出来，编码栏照它显示，选过会记住。
+    // 没点的位置用第一个整词的字母，没有就用键上的第一个字母。
+    string spelled;
+    size_t next_mark = 0;
+    for (size_t i = 0; i < mask.size(); ++i) {
+      while (next_mark < apostrophes.size() && apostrophes[next_mark] == i) { if (i > 0) spelled += '\''; ++next_mark; }
+      spelled += mask[i] != '?' ? mask[i] : (guide.size() == mask.size() ? guide[i] : kKeyLetters[digits[i] - '0'][0]);
+    }
+    while (next_mark < apostrophes.size()) { spelled += '\''; ++next_mark; }
     auto entry = New<DictEntry>();
-    entry->text = mask;
+    entry->text = spelled;
     entry->custom_code = digits + " ";
-    entry->preedit = mask;
+    entry->preedit = spelled;
     auto phrase = New<Phrase>(language(), "table", segment.start, segment.end, entry);
     phrase->set_quality(initial_quality_);
     kept->Append(phrase);
@@ -179,7 +204,7 @@ an<Translation> T9EnglishTranslator::QueryLetterPicks(const string& input, const
 }
 
 an<Translation> T9EnglishTranslator::Query(const string& input, const Segment& segment) {
-  if (letter_picks_ && input.find_first_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") != string::npos)
+  if (letter_picks_ && input.find_first_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") != string::npos)
     return QueryLetterPicks(input, segment);
   an<Translation> exact =
       New<EnglishLearningTranslation>(TableTranslator::Query(input, segment), exact_quality_,

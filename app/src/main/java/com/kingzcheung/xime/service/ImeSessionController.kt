@@ -228,9 +228,6 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
                 service.t9PartialSegments.map { it.text }, rawPreedit, inputText, t9FilteredTexts, t9FilteredComments
             )
             displayText = display.displayText
-            // 英文九键（自定义版）：左栏点的字母在引擎里用撇号隔开（t'g），编码栏和回车上屏都不要撇号。
-            if (service.uiState.value.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.ENGLISH)
-                displayText = displayText.replace("'", "")
             // T9 插件候选按引擎锚点插入（transformForT9 已把插件输出顺序折叠为
             // anchorEngineIndex；编码命中→锚 0→第二候选位，内容命中→跟随对应候选；
             // 无锚点追加末尾）。引擎段 actions 用平行 index 引用（T9 点击走引擎分支，
@@ -440,9 +437,6 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
                 service.t9PartialSegments.map { it.text }, rawPreedit, result.inputText, t9FilteredTexts, t9FilteredComments
             )
             displayText = display.displayText
-            // 英文九键（自定义版）：左栏点的字母在引擎里用撇号隔开（t'g），编码栏和回车上屏都不要撇号。
-            if (service.uiState.value.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.ENGLISH)
-                displayText = displayText.replace("'", "")
             displayCandidates = display.displayCandidates
             displayComments = display.displayComments
             isComposing = display.isComposing

@@ -53,7 +53,8 @@ engine:
 speller:
   alphabet: "abcdefghijklmnopqrstuvwxyz9876543210"
   initials: "98765432"
-  delimiter: " '"
+  # 第二个字符是分词键打出的分隔：英文九键里当单词里的撇号（4 分词 6 → I'm）；' 留给左栏点字母时的分隔。
+  delimiter: " -'"
   algebra: []
 
 t9:
