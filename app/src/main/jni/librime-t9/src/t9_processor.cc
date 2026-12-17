@@ -859,8 +859,37 @@ bool T9Processor::KeepsLetterConstraint(int pos, char letter) const {
 bool T9Processor::FixLetter(char letter) {
     if (letter >= 'A' && letter <= 'Z') letter = static_cast<char>(letter - 'A' + 'a');
     if (letter < 'a' || letter > 'z') return false;
-    if (input_buffer_.is_empty() || state_machine_.is_idle()) return false;
     const char digit = kDigitOfLetter[letter - 'a'];
+    // 英文九键：没在打字时长按选字母也走这里，作为第一个键并定成这个字母。
+    if (left_panel_mode_ != t9_panel_state::LeftPanelMode::kLetters &&
+        (input_buffer_.is_empty() || state_machine_.is_idle())) return false;
+    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kLetters) {
+        // 英文九键（自定义版）：长按选的字母要进输入，不只是一个数字键。左栏点字母只能从左往右定，
+        // 前面还没定的键先照当前首选的字母定下来（首选对不上的位置用键上第一个字母），再加这个键并定成所选字母。
+        const std::string pending = input_buffer_.unassigned();
+        std::string guide;
+        if (!pending.empty()) {
+            if (auto cand = engine_->context()->GetSelectedCandidate()) {
+                for (char c : cand->text()) {
+                    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+                    if (c >= 'a' && c <= 'z') guide += c;
+                }
+            }
+        }
+        static const char* const kKeyLetters[10] = {"", "", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"};
+        const size_t done = input_buffer_.selections.size();
+        for (size_t i = 0; i < pending.size(); ++i) {
+            const char d = pending[i];
+            if (d < '2' || d > '9') return false;
+            char pick = kKeyLetters[d - '0'][0];
+            if (done + i < guide.size() && kDigitOfLetter[guide[done + i] - 'a'] == d) pick = guide[done + i];
+            SelectPinyinDirect(std::string(1, pick), 1);
+        }
+        HandleDigitKey(digit);
+        SelectPinyinDirect(std::string(1, letter), 1);
+        T9LOG(">> FixLetter(letters): '%c' after %zu pending keys", letter, pending.size());
+        return true;
+    }
     HandleDigitKey(digit);
     const int pos = static_cast<int>(input_buffer_.digit_sequence.size()) - 1;
     if (KeepsLetterConstraint(pos, letter)) letter_constraints_[pos] = letter;

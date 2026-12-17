@@ -1927,7 +1927,12 @@ fun KeyboardView(
                         else barStrokeIndices?.map { cs.candidates[it] } ?: cs.candidates
                     val barComments = if (expandedBar) railExpanded.map { it.second.comment }
                         else barStrokeIndices?.map { cs.candidateComments.getOrElse(it) { "" } } ?: cs.candidateComments
+                    // 英文九键开着 Shift：候选照上屏的样子显示大写（自定义版，T9EnglishShift）。
+                    val shiftShown = com.kingzcheung.xime.service.T9EnglishShift.state.intValue != 0 &&
+                        state.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.T9 &&
+                        state.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.ENGLISH
                     val (shownTexts, shownComments) = when {
+                        shiftShown -> barTexts.map(com.kingzcheung.xime.service.T9EnglishShift::apply) to barComments
                         glossSwap -> CandidateGlossary.swapped(barTexts, barComments)
                         glossChinese && auxCommentActive -> barTexts to com.kingzcheung.xime.rime.AuxCodeComments.annotate(barTexts, barComments)
                         glossChinese -> barTexts to CandidateGlossary.annotate(barTexts, barComments)

@@ -528,10 +528,11 @@ class T9InputController(
      * 拂动字母：并入当前拼音串（该位置固定为这个字母），不清空已输入的数字。
      * 没有组合中的数字时返回 false，调用方按普通字母输入处理。
      */
-    fun onLetterFlicked(letter: String): Boolean {
+    fun onLetterFlicked(letter: String, always: Boolean = false): Boolean {
         // 左栏是处理完才刷新的快照：刚点的数字还在队列里时它仍是 IDLE。这时拂出的字母也要并进
         // 数字串，否则按普通字母进 RIME，下一个数字一到就被顶掉（用户 11-03：单击一下前功尽弃）。
-        if (!letterJoinsDigits(leftPanelState == LeftPanelState.IDLE, queuedT9Keys.get())) return false
+        // always：英文九键（自定义版）没在打字时也走九键定字母，好和后面按的数字连成一个词。
+        if (!always && !letterJoinsDigits(leftPanelState == LeftPanelState.IDLE, queuedT9Keys.get())) return false
         glideLine = null
         val context = leftContext()
         enqueueT9Key("t9-fix-letter") { admission, epoch ->

@@ -1257,6 +1257,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
 
     /** 英文九键上屏的词：单独的 i 改成 I（开关开着时），句首首字母大写（「首字母大写」开着时）。自定义版。 */
     private fun englishT9Case(word: String): String {
+        // Shift（自定义版）：开着时按它改大小写，不再看句首和单独的 i。
+        if (T9EnglishShift.active) return T9EnglishShift.apply(word).also { T9EnglishShift.afterCommit() }
         if (word.isEmpty() || !word.first().isLowerCase() || !word.all { it.isLetter() || it == '\'' }) return word
         if (word == "i") return if (SettingsPreferences.getPrefsPublic(service).getBoolean(
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_CAPITAL_I_KEY, false) || capitalizeEnglishHere()) "I" else word
@@ -2409,8 +2411,13 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                         val isT9 = isT9Schema(state.currentSchemaId)
                         val input = rawCompositionCommitText(engineInput, candState.rawCommitPreedit(state.inputProfile, engineInput), isT9,
                             usesMergedLetterKeys(state.inputProfile.layout))
+                        // 英文九键开着 Shift：回车上屏的字母也照它改大小写（自定义版）。
+                        val shifted = isT9 && T9EnglishShift.active && typesEnglishWords(state.inputProfile, state.isAsciiMode)
                         if (input.isNotEmpty()) {
-                            val accepted = withEditor { service.submitText(input).accepted }
+                            val accepted = withEditor {
+                                service.submitText(if (shifted) T9EnglishShift.apply(input) else input).accepted
+                            }
+                            if (accepted && shifted) T9EnglishShift.afterCommit()
                             if (!accepted) return@command
                             // English typed by hand (Obsidian) is offered again next time, dictionary or not.
                             // 九键点左栏拼音拼出来的字母串（oioi）回车上屏也记，下次按键再出（lua/cyime_t9_en_memory.lua，自定义版）。
