@@ -154,6 +154,15 @@ an<Translation> T9EnglishTranslator::QueryLetterPicks(const string& input, const
     if (text.size() == mask.size() && all_picked) exact_spelled = true;
     candidate->set_end(segment.end);
     if (genuine && genuine != candidate) genuine->set_end(segment.end);
+    // 编码栏显示这个词对应的字母（tg、th…），不显示输入里的分隔撇号（t'g）。
+    if (auto phrase = As<Phrase>(genuine ? genuine : candidate)) {
+      string shown = text.substr(0, mask.size());
+      for (size_t i = 0; i < shown.size(); ++i) {
+        if (mask[i] != '?') shown[i] = mask[i];
+        else if (shown[i] >= 'A' && shown[i] <= 'Z') shown[i] = static_cast<char>(shown[i] - 'A' + 'a');
+      }
+      phrase->set_preedit(shown);
+    }
     kept->Append(candidate);
   }
   if (all_picked && !exact_spelled) {
