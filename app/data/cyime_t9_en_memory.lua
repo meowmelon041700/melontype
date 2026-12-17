@@ -107,7 +107,16 @@ local function filter(input, env)
     local inserted = {}
     local function make(text)
         inserted[text] = true
-        return Candidate("cyime_en", seg.start, seg._end, text, "")
+        local cand = Candidate("cyime_en", seg.start, seg._end, text, "")
+        -- 编码栏照高亮候选的 preedit 显示；不给的话退回引擎原始输入（t'e'l'l、6464）。显示所按键对应的那几个字母。
+        local shown, letters = "", 0
+        for c in text:gmatch(".") do
+            if letters >= #typed and c ~= "'" then break end
+            shown = shown .. c
+            if c ~= "'" then letters = letters + 1 end
+        end
+        cand.preedit = shown
+        return cand
     end
     local index = 0
     local exact_at = 2
