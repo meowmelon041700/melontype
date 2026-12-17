@@ -976,31 +976,7 @@ private fun T9ActionColumn(
             shadowElevation = shadowElevation,
             shadowShapeRadius = shadowShapeRadius,
         )
-        // 英文九键（自定义版）：这个位置换成 Shift。点一下首字母大写，再点锁定大写，再点关；清空输入用删除键上滑。
-        val englishShift = uiState.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.ENGLISH
-        if (englishShift) {
-            val shift = com.kingzcheung.xime.service.T9EnglishShift.state.intValue
-            ResetKey(
-                onClick = { com.kingzcheung.xime.service.T9EnglishShift.tap() },
-                onPress = { onKeyPressDown?.invoke("shift") },
-                backgroundColor = if (shift == com.kingzcheung.xime.service.T9EnglishShift.OFF) specialKeyBackgroundColor
-                    else androidx.compose.ui.graphics.lerp(specialKeyBackgroundColor, specialKeyTextColor, 0.35f),
-                textColor = specialKeyTextColor,
-                modifier = Modifier.weight(1f).testTag("t9-shift-key"),
-                shadowEnabled = shadowEnabled,
-                shadowElevation = shadowElevation,
-                shadowShapeRadius = shadowShapeRadius,
-                compactMode = compactMode,
-                icon = if (shift == com.kingzcheung.xime.service.T9EnglishShift.LOCK)
-                    androidx.compose.material.icons.Icons.Filled.KeyboardCapslock
-                    else androidx.compose.material.icons.Icons.Filled.ArrowUpward,
-                label = when (shift) {
-                    com.kingzcheung.xime.service.T9EnglishShift.ONCE -> "大写"
-                    com.kingzcheung.xime.service.T9EnglishShift.LOCK -> "锁定"
-                    else -> "小写"
-                },
-            )
-        } else ResetKey(
+        ResetKey(
             onClick = {
                 controller.clearAll()
                 // 重输 = 只清输入态（预编辑/候选/左栏），不动已上屏文本（对标主流输入法 2026-08-11）：
@@ -1035,7 +1011,32 @@ private fun T9ActionColumn(
         // 「空格上滑输入 0」开着时 0 在空格上滑，这个键一直是「→」（用户 11-22）：没有候选时点它光标右移、左右滑移光标。
         val arrowOnly = LocalKeyboardInputPreferences.current.t9SpaceSwipeUpZero && !nextCandidate
         val onCursorMove = LocalKeyboardInputActions.current.onCursorMove
-        if (!mergeZero) NineKeyButton(
+        // 英文九键（自定义版）：0 键换成 Shift，点一下首字母大写、再点锁定大写、再点关；0 改成在这个键上上滑。
+        val englishShift = uiState.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.ENGLISH
+        if (englishShift && !mergeZero) {
+            val shift = com.kingzcheung.xime.service.T9EnglishShift.state.intValue
+            val shiftLabel = when (shift) {
+                com.kingzcheung.xime.service.T9EnglishShift.ONCE -> "大写"
+                com.kingzcheung.xime.service.T9EnglishShift.LOCK -> "锁定"
+                else -> "小写"
+            }
+            NineKeyButton(
+                isTypingKey = false,
+                digit = "", letters = shiftLabel,
+                icon = rememberVectorPainter(if (shift == com.kingzcheung.xime.service.T9EnglishShift.LOCK)
+                    Icons.Filled.KeyboardCapslock else Icons.Filled.ArrowUpward),
+                onClick = { com.kingzcheung.xime.service.T9EnglishShift.tap() },
+                backgroundColor = if (shift == com.kingzcheung.xime.service.T9EnglishShift.OFF) keyBackgroundColor
+                    else androidx.compose.ui.graphics.lerp(keyBackgroundColor, keyTextColor, 0.35f),
+                textColor = keyTextColor,
+                modifier = Modifier.weight(1f).testTag("t9-shift-key"),
+                onPress = { onKeyPressDown?.invoke("shift") },
+                onSwipeStateChange = onSwipeStateChange,
+                swipes = T9KeySwipes(onSwipeUp = { commitDirect("0") }, swipeUpText = "0", swipeUpKeyLabel = "0"),
+                shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
+                shadowShapeRadius = shadowShapeRadius,
+            )
+        } else if (!mergeZero) NineKeyButton(
             isTypingKey = !nextCandidate && !arrowOnly,
             digit = "", letters = if (nextCandidate) "下一项" else if (arrowOnly) "光标右移" else "0",
             icon = if (nextCandidate || arrowOnly) rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardArrowRight) else null,
