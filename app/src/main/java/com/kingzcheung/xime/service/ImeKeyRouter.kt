@@ -3958,6 +3958,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 englishAutoSpace.arm(fullCommitText)
                 withEditor { requestWordsSchemeNextWords() }
             }
+            // 英文九键选的词记下来，下次同样的键排第一（自定义版）。记原词，不记句首自动大写后的。
+            if (delivered.accepted && isT9 && partialTexts.isEmpty() &&
+                typesEnglishWords(service.uiState.value.inputProfile, service.uiState.value.isAsciiMode))
+                com.kingzcheung.xime.settings.EnglishWordMemory.rememberT9Pick(
+                    com.kingzcheung.xime.settings.SchemaManager.getRimeDir(service), mergedText)
         } else {
             withEditor {
                 if (isT9) {

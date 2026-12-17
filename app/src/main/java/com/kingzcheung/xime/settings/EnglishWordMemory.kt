@@ -112,6 +112,24 @@ object EnglishWordMemory {
 
     private val LAST_WORD = Regex("[A-Za-z]{2,40}$")
 
+    /**
+     * 英文九键（自定义版）点候选上屏的词，最近选的排最后；lua/cyime_t9_en_memory.lua 在英文九键里把它排第一。
+     * 九键上屏不经过 Rime 的提交，词典的用户词库学不到，只能这样记。单独一个文件，中文九键不读。
+     */
+    const val T9_PICKS_FILE_NAME = "cyime_t9_en_picks.txt"
+    private val T9_PICK = Regex("[A-Za-z][A-Za-z']{1,39}")
+
+    @Synchronized
+    fun rememberT9Pick(rimeDir: File, word: String) {
+        if (IncognitoState.active || !T9_PICK.matches(word)) return
+        val file = File(rimeDir, T9_PICKS_FILE_NAME)
+        runCatching {
+            val lines = if (file.exists()) file.readLines().map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
+            if (lines.lastOrNull() == word) return
+            write(file, (lines.filter { it != word } + word).takeLast(MAX_WORDS))
+        }
+    }
+
     /** Long-press delete of a dictionary English word: it stays typable, behind the first four candidates. */
     @Synchronized
     fun demote(rimeDir: File, text: String): Boolean {

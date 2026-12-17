@@ -14,13 +14,17 @@ for digit, letters in pairs({ ["2"] = "abc", ["3"] = "def", ["4"] = "ghi", ["5"]
     for c in letters:gmatch(".") do KEY[c] = digit end
 end
 
-local cache = { key = nil, words = {} }
+-- 英文九键（@letters）另读选词记录：点候选上屏的词，最近选的排最后（EnglishWordMemory.rememberT9Pick）。
+local PICKS_FILE = "/cyime_t9_en_picks.txt"
+local caches = {}
 
--- Newest last, letters only; re-read when the file changes (size plus its last bytes).
-local function load_words()
+-- Newest last, letters (and apostrophes) only; re-read when the file changes (size plus its last bytes).
+local function load_file(name)
     local dir = rime_api and rime_api.get_user_data_dir and rime_api.get_user_data_dir()
     if not dir then return {} end
-    local f = io.open(dir .. FILE, "r")
+    local cache = caches[name]
+    if not cache then cache = { key = nil, words = {} }; caches[name] = cache end
+    local f = io.open(dir .. name, "r")
     if not f then
         cache.key, cache.words = nil, {}
         return cache.words
@@ -32,7 +36,7 @@ local function load_words()
         f:seek("set", 0)
         local words = {}
         for line in f:lines() do
-            local w = line:match("^%s*(%a+)%s*$")
+            local w = line:match("^%s*(%a[%a']*)%s*$")
             if w and #w >= 2 and #w <= 40 then words[#words + 1] = w end
         end
         cache.key, cache.words = key, words
@@ -41,8 +45,21 @@ local function load_words()
     return cache.words
 end
 
+-- 回车记的字母串在前，选词记录在后（当作更新的）。
+local function load_words(letters)
+    local words = load_file(FILE)
+    if not letters then return words end
+    local picks = load_file(PICKS_FILE)
+    if #picks == 0 then return words end
+    local all = {}
+    for _, w in ipairs(words) do all[#all + 1] = w end
+    for _, w in ipairs(picks) do all[#all + 1] = w end
+    return all
+end
+
 -- Does the word start with what was typed? A digit is any letter on that key, a letter must be that letter.
 local function spelled_by(word, typed)
+    word = word:gsub("'", "")
     if #word < #typed then return false end
     for i = 1, #typed do
         local t = typed:sub(i, i)
@@ -66,7 +83,7 @@ local function filter(input, env)
         for cand in input:iter() do yield(cand) end
         return
     end
-    local words = load_words()
+    local words = load_words(env.name_space == "letters")
     local exact, prefixes, seen = nil, {}, {}
     for i = #words, 1, -1 do
         local w = words[i]
@@ -74,7 +91,7 @@ local function filter(input, env)
         if not seen[lw] then
             seen[lw] = true
             if spelled_by(w, typed) then
-                if #w == #typed then
+                if #w:gsub("'", "") == #typed then
                     exact = exact or w
                 elseif #typed >= 3 and #prefixes < MAX_PREFIX then
                     prefixes[#prefixes + 1] = w
