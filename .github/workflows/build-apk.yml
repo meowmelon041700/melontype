@@ -4,11 +4,12 @@ name: Build APK (arm64)
 # 不跑单元测试（测试在 Build and Test APK 里照跑）。
 # 签名用仓库密钥 MELON_SIGNING_KEY（PKCS12 密钥文件的 base64，别名 melon）和 MELON_KEY_PASSWORD，
 # 每次用同一把密钥，新包才能直接覆盖安装、不丢数据。
-# 往 claude/ 开头的分支推送时自动打包；文件合进 main 以后也能在 Actions 页手动运行。
+# 往 claude/ 或 codex/ 开头的分支推送时自动打包；文件合进 main 以后也能在 Actions 页手动运行。
 on:
   push:
     branches:
       - 'claude/**'
+      - 'codex/**'
   workflow_dispatch:
 
 # contents: write 用来发 Release。
