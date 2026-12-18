@@ -1,4 +1,5 @@
 #include "t9_english_translator.h"
+#include "t9_letter_guess.h"
 #ifndef T9_ALGO_ONLY_BUILD
 #include <algorithm>
 #include <vector>
@@ -186,12 +187,14 @@ an<Translation> T9EnglishTranslator::QueryLetterPicks(const string& input, const
   }
   if (!exact_spelled) {
     // 词典里没有对得上的整词（tg、tell 后又按了一键）：拼一个候选给出来，编码栏照它显示，选过会记住。
-    // 没点的位置用第一个整词的字母，没有就用键上的第一个字母。
+    // 没点的位置按英文字母搭配猜（t9_letter_guess.h），猜不出才用第一个整词的字母或键上的第一个字母。
+    const string guess = t9_letter_guess::Guess(digits, mask);
     string spelled;
     size_t next_mark = 0;
     for (size_t i = 0; i < mask.size(); ++i) {
       while (next_mark < apostrophes.size() && apostrophes[next_mark] == i) { if (i > 0) spelled += '\''; ++next_mark; }
-      spelled += mask[i] != '?' ? mask[i] : (guide.size() == mask.size() ? guide[i] : kKeyLetters[digits[i] - '0'][0]);
+      spelled += mask[i] != '?' ? mask[i] : !guess.empty() ? guess[i] :
+          (guide.size() == mask.size() ? guide[i] : kKeyLetters[digits[i] - '0'][0]);
     }
     while (next_mark < apostrophes.size()) { spelled += '\''; ++next_mark; }
     auto entry = New<DictEntry>();
@@ -223,6 +226,23 @@ an<Translation> T9EnglishTranslator::Query(const string& input, const Segment& s
     auto sorted = New<FifoTranslation>();
     for (const auto& word : words) sorted->Append(word);
     exact = exact->exhausted() ? an<Translation>(sorted) : an<Translation>(sorted + exact);
+  }
+  // 英文九键（自定义版）：词典里没有这串键的整词（生词、名字），按字母搭配猜一个拼法放第一，
+  // 在左栏点字母就改那一位（QueryLetterPicks）。选了会记住，下次排第一。
+  if (letter_picks_ && (!exact || exact->exhausted()) && input.size() >= 2 && input.size() <= 32 &&
+      input.find_first_not_of("23456789") == string::npos && segment.HasAnyTagIn(tags_)) {
+    const string guess = t9_letter_guess::Guess(input, string(input.size(), '?'));
+    if (!guess.empty()) {
+      auto entry = New<DictEntry>();
+      entry->text = guess;
+      entry->custom_code = input + " ";
+      entry->preedit = guess;
+      auto phrase = New<Phrase>(language(), "table", segment.start, segment.start + input.size(), entry);
+      phrase->set_quality(initial_quality_);
+      auto guessed = New<FifoTranslation>();
+      guessed->Append(phrase);
+      exact = guessed;
+    }
   }
   // CyIME: a few common words starting with the typed keys, after the whole words: English typed
   // half way shows up as on 26 keys. From 4 keys on, so short inputs stay Chinese.
