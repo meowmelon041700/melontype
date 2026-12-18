@@ -639,6 +639,7 @@ data class KeyboardInputPreferences(
                     merged = stored[SlideKeyboard.MERGED] ?: migrated.merged,
                     t9 = stored[SlideKeyboard.T9] ?: migrated.t9,
                     otherLetters = stored[SlideKeyboard.OTHER_LETTERS] ?: migrated.otherLetters,
+                    englishT9 = stored[SlideKeyboard.ENGLISH_T9] ?: migrated.englishT9,
                 )
                 KeySlides.reconcile(base, storedLegacyFlags(prefs, base.legacy()), cornerSymbolInput)
             }

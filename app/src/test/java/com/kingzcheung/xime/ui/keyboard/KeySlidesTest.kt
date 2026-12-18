@@ -35,6 +35,8 @@ class KeySlidesTest {
         // 中文键盘切到英文（ascii）、英文语言：英文键盘那一行，和中文那一行互不相干。
         assertEquals(SlideKeyboard.OTHER_LETTERS, SlideKeyboard.of(InputLanguage.CHINESE, true, true, qwerty))
         assertEquals(SlideKeyboard.OTHER_LETTERS, SlideKeyboard.of(InputLanguage.ENGLISH, false, true, qwerty))
+        // 英文九键（自定义版）单独一类，和中文九键分开选。
+        assertEquals(SlideKeyboard.ENGLISH_T9, SlideKeyboard.of(InputLanguage.ENGLISH, false, true, t9))
         // 假名九键、注音、笔画、手写、数字和符号页：没有这个选择（GitHub 999 假名九键被笔画滑动占走）。
         assertNull(SlideKeyboard.of(InputLanguage.JAPANESE, false, true, traits(InputLayout.KANA)))
         assertNull(SlideKeyboard.of(InputLanguage.CHINESE, false, true, traits(InputLayout.ZHUYIN)))

@@ -45,12 +45,15 @@ enum class SlideKeyboard(val title: String, val prefKey: String, val options: Li
     T9("中文九键", "key_slide_t9",
         listOf(KeySlide.CORNER, KeySlide.KEY_LETTERS, KeySlide.GLIDE, KeySlide.STROKE, KeySlide.CURSOR, KeySlide.OFF)),
     OTHER_LETTERS("英文及其他语言字母键盘", "key_slide_other_letters",
-        listOf(KeySlide.CORNER, KeySlide.GLIDE, KeySlide.CURSOR, KeySlide.OFF));
+        listOf(KeySlide.CORNER, KeySlide.GLIDE, KeySlide.CURSOR, KeySlide.OFF)),
+    /** 英文九键（自定义版）：和中文九键分开选；九键滑行、笔画筛选是拼音用的，没有。 */
+    ENGLISH_T9("英文九键", "key_slide_english_t9",
+        listOf(KeySlide.CORNER, KeySlide.KEY_LETTERS, KeySlide.CURSOR, KeySlide.OFF));
 
     /** 这个键盘上选这一项，滑动具体做什么（设置页每个选项下面的一行）。 */
     fun describe(slide: KeySlide): String = when (slide) {
         KeySlide.CORNER -> "上下滑出键上的上下角标"
-        KeySlide.KEY_LETTERS -> if (this == T9) "上下左右滑出键上的字母，长按出数字" else "左右滑出左右两个字母，上下滑出角标"
+        KeySlide.KEY_LETTERS -> if (this == T9 || this == ENGLISH_T9) "上下左右滑出键上的字母，长按出数字" else "左右滑出左右两个字母，上下滑出角标"
         KeySlide.GLIDE -> when (this) {
             T9 -> "一笔划过几个数字键出词（九键滑行），长按出数字"
             OTHER_LETTERS -> "一笔划过字母出英文单词"
@@ -72,6 +75,8 @@ enum class SlideKeyboard(val title: String, val prefKey: String, val options: Li
 
         fun of(language: InputLanguage, asciiMode: Boolean, mainLetterPage: Boolean, traits: LayoutTraits): SlideKeyboard? {
             if (!mainLetterPage) return null
+            // 英文九键（自定义版）：按键是数字的英文单词方案。
+            if (!asciiMode && language == InputLanguage.ENGLISH && traits.tap == TapCode.DIGIT) return ENGLISH_T9
             if (asciiMode || language != InputLanguage.CHINESE) {
                 return if (traits.letterKeys || asciiMode) OTHER_LETTERS else null
             }
@@ -91,12 +96,14 @@ data class KeySlides(
     val merged: KeySlide = KeySlide.KEY_LETTERS,
     val t9: KeySlide = KeySlide.CORNER,
     val otherLetters: KeySlide = KeySlide.CORNER,
+    val englishT9: KeySlide = KeySlide.CORNER,
 ) {
     operator fun get(keyboard: SlideKeyboard): KeySlide = when (keyboard) {
         SlideKeyboard.CHINESE_LETTERS -> chineseLetters
         SlideKeyboard.MERGED -> merged
         SlideKeyboard.T9 -> t9
         SlideKeyboard.OTHER_LETTERS -> otherLetters
+        SlideKeyboard.ENGLISH_T9 -> englishT9
     }
 
     /** 选一项只改这个键盘；这个键盘没有的选项不收。 */
@@ -107,6 +114,7 @@ data class KeySlides(
             SlideKeyboard.MERGED -> copy(merged = slide)
             SlideKeyboard.T9 -> copy(t9 = slide)
             SlideKeyboard.OTHER_LETTERS -> copy(otherLetters = slide)
+            SlideKeyboard.ENGLISH_T9 -> copy(englishT9 = slide)
         }
     }
 
@@ -140,6 +148,7 @@ data class KeySlides(
                 t9 = pick(flags.cursor to KeySlide.CURSOR, flags.t9Glide to KeySlide.GLIDE,
                     flags.t9Flick to KeySlide.KEY_LETTERS, flags.stroke to KeySlide.STROKE),
                 otherLetters = pick(flags.cursor to KeySlide.CURSOR, flags.englishGlide to KeySlide.GLIDE),
+                englishT9 = pick(flags.cursor to KeySlide.CURSOR),
             )
         }
 
@@ -161,7 +170,7 @@ data class KeySlides(
                         SlideKeyboard.CHINESE_LETTERS -> turnedOff(flags.chineseGlide, written.chineseGlide)
                         SlideKeyboard.T9 -> turnedOff(flags.t9Glide, written.t9Glide)
                         SlideKeyboard.OTHER_LETTERS -> turnedOff(flags.englishGlide, written.englishGlide)
-                        SlideKeyboard.MERGED -> false
+                        SlideKeyboard.MERGED, SlideKeyboard.ENGLISH_T9 -> false
                     }
                     KeySlide.KEY_LETTERS -> when (kb) {
                         SlideKeyboard.MERGED -> turnedOff(flags.mergedLetters, written.mergedLetters)
@@ -273,7 +282,7 @@ fun KeyboardInputPreferences.forSlideKeyboard(keyboard: SlideKeyboard?): Keyboar
         glideTyping = slide == KeySlide.GLIDE && keyboard == SlideKeyboard.OTHER_LETTERS,
         chineseGlideTyping = slide == KeySlide.GLIDE && keyboard == SlideKeyboard.CHINESE_LETTERS,
         t9GlideTyping = slide == KeySlide.GLIDE && keyboard == SlideKeyboard.T9,
-        t9FlickLetters = slide == KeySlide.KEY_LETTERS && keyboard == SlideKeyboard.T9,
+        t9FlickLetters = slide == KeySlide.KEY_LETTERS && (keyboard == SlideKeyboard.T9 || keyboard == SlideKeyboard.ENGLISH_T9),
         fourteenLetterSwipe = slide == KeySlide.KEY_LETTERS && keyboard == SlideKeyboard.MERGED,
         strokeAssistSlide = slide == KeySlide.STROKE,
         keyboardHandwriting = slide == KeySlide.HANDWRITING,

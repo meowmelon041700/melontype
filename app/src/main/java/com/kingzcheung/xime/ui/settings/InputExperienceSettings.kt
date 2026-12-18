@@ -671,6 +671,8 @@ internal fun KeySlideModeToggles(
         KeySlideKeyboardRow("九键滑动", com.kingzcheung.xime.ui.keyboard.SlideKeyboard.T9, settings, onChange)
         HorizontalDivider()
         KeySlideKeyboardRow("英文及其他语言键盘滑动", com.kingzcheung.xime.ui.keyboard.SlideKeyboard.OTHER_LETTERS, settings, onChange)
+        HorizontalDivider()
+        KeySlideKeyboardRow("英文九键滑动", com.kingzcheung.xime.ui.keyboard.SlideKeyboard.ENGLISH_T9, settings, onChange)
     }
 }
 

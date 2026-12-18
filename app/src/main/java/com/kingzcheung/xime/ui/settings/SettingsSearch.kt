@@ -369,6 +369,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("中文字母键盘滑动", gestures, gesturePage, "键上滑动 键盘滑动 26键 全拼 双拼 自建 角标 角标符号 滑行 滑行输入 中文滑行 笔画 笔画筛选 笔画辅助 键盘手写 键盘上手写 直接手写 移动光标 只能一种 互锁 锁住", section = "键上滑动"),
         SettingsSearchEntry("合并键键盘滑动", gestures, gesturePage, "键上滑动 键盘滑动 14键 17键 18键 十八键 合并键 双字母键 双字母键左右滑 左右滑 选字母 角标 笔画 笔画筛选 笔画辅助 键盘手写 移动光标", section = "键上滑动"),
         SettingsSearchEntry("九键滑动", gestures, gesturePage, "键上滑动 键盘滑动 九键 拂动 拂动输入 选字母 上下左右 九键滑行 滑行 角标 笔画 笔画筛选 笔画辅助 移动光标", section = "键上滑动"),
+        SettingsSearchEntry("英文九键滑动", gestures, gesturePage, "键上滑动 键盘滑动 英文九键 英文 九键 拂动 选字母 角标 移动光标", section = "键上滑动"),
         SettingsSearchEntry("英文及其他语言键盘滑动", gestures, gesturePage, "键上滑动 键盘滑动 英文 英语 英文滑行 滑行 滑行输入 其他语言 外语 角标 移动光标", section = "键上滑动"),
         SettingsSearchEntry("角标与动作滑动距离", gestures, gesturePage, "上下滑输入符号的距离 上滑 下滑 符号 角标 动作 九键滑动距离 26键滑动距离 误触 灵敏 灵敏度 距离 滑动距离 打拼音 不小心", section = "键上滑动"),
         SettingsSearchEntry("选字母与拂动距离", gestures, gesturePage, "滑动触发距离 双字母键 14键 合并键 九键拂动 假名 选字母 左右滑 距离 灵敏度 误触 拂动 滑动 dp", section = "键上滑动"),
