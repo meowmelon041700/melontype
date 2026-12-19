@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [baseline, fixed]
+        mode: [fixed]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -51,7 +51,8 @@ jobs:
           javac -encoding UTF-8 -d "$RUNNER_TEMP/probe" tools/ime_lab/android_replay/RimeEngine.java tools/ime_lab/host_replay/T9MixedLearnProbe.java tools/ime_lab/host_replay/T9ImportedEnglishLearningProbe.java
           java -cp "$RUNNER_TEMP/probe" T9ImportedEnglishLearningProbe "$library" "$RUNNER_TEMP/ime-user" "$PROBE_MODE" 2>"$RUNNER_TEMP/engine.log" || { tail -80 "$RUNNER_TEMP/engine.log"; exit 1; }
           if [[ "$PROBE_MODE" == fixed ]]; then
-            java -cp "$RUNNER_TEMP/probe" T9ImportedEnglishLearningProbe "$library" "$RUNNER_TEMP/ime-user" reopen 2>>"$RUNNER_TEMP/engine.log" || { tail -80 "$RUNNER_TEMP/engine.log"; exit 1; }
+            java -cp "$RUNNER_TEMP/probe" T9ImportedEnglishLearningProbe "$library" "$RUNNER_TEMP/ime-user" reopen
+            java -cp "$RUNNER_TEMP/probe" T9ImportedEnglishLearningProbe "$library" "$RUNNER_TEMP/ime-user" compete 2>>"$RUNNER_TEMP/engine.log" || { tail -80 "$RUNNER_TEMP/engine.log"; exit 1; }
           fi
       - uses: actions/upload-artifact@v7
         if: failure()

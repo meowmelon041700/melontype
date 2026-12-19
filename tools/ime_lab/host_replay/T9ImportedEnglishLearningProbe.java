@@ -31,6 +31,23 @@ public final class T9ImportedEnglishLearningProbe {
       }
       String code = "436464", target = "Gemini";
       int initial = 0;
+      if (mode.equals("compete")) {
+        for (int picks = 0; picks <= 20; picks++) {
+          T9MixedLearnProbe.type(engine, code);
+          String[][] rows = T9MixedLearnProbe.rows(engine);
+          int chinese = T9MixedLearnProbe.rank(rows, "革命");
+          int english = T9MixedLearnProbe.rank(rows, target);
+          check(chinese > 0 && english > 0, "both full-code candidates must be offered");
+          if (picks == 0 || picks == 1 || picks == 5 || picks == 20)
+            System.out.printf("COMPETE picks=%d revolution=%d Gemini=%d chinese=%s english=%s%n",
+                picks, chinese, english, Arrays.toString(rows[chinese - 1]), Arrays.toString(rows[english - 1]));
+          if (chinese < english) return;
+          if (picks == 20) throw new AssertionError("repeated choices did not lift the competing Chinese word");
+          String[] rival = rows[chinese - 1];
+          check(engine.nativeT9SelectCandidate(rival[1], rival[0], rival[0].length()), "Chinese word did not consume the code");
+          check(engine.nativeT9Memorize(rival[0], ""), "Chinese word was not learned");
+        }
+      }
       int attempts = mode.equals("reopen") ? 0 : 10;
       for (int picks = 0; picks <= attempts; picks++) {
         T9MixedLearnProbe.type(engine, code);
