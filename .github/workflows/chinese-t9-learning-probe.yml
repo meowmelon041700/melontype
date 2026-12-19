@@ -28,11 +28,17 @@ jobs:
           set -o pipefail
           curl --fail --location --retry 3 --silent --show-error -o "$RUNNER_TEMP/baseline.apk" https://github.com/meowmelon041700/melontype/releases/download/melon-27/CyIME-Melon-27-arm64-v8a.apk
           python .github/t9-learning-resources.py "$RUNNER_TEMP/baseline.apk" "$RUNNER_TEMP/ime-user"
+          cp -a "$RUNNER_TEMP/ime-user" "$RUNNER_TEMP/ime-user-memory"
+          printf 'Gemini\n' > "$RUNNER_TEMP/ime-user-memory/cyime_en_memory.txt"
           cache="$RUNNER_TEMP/t9-host"
           python tools/ime_lab/host_replay/build_host.py --repo . --cache "$cache" > "$RUNNER_TEMP/host.json"
           library=$(jq -r .library_dir "$RUNNER_TEMP/host.json")
           javac -encoding UTF-8 -d "$RUNNER_TEMP/probe" tools/ime_lab/android_replay/RimeEngine.java tools/ime_lab/host_replay/T9MixedLearnProbe.java tools/ime_lab/host_replay/T9EnglishLearningProbe.java
-          java -cp "$RUNNER_TEMP/probe" T9EnglishLearningProbe "$library" "$RUNNER_TEMP/ime-user" 2>"$RUNNER_TEMP/engine.log" || { tail -100 "$RUNNER_TEMP/engine.log"; exit 1; }
+          for data in ime-user ime-user-memory; do
+            target=gemini
+            if [[ "$data" == ime-user-memory ]]; then target=Gemini; fi
+            java -cp "$RUNNER_TEMP/probe" T9EnglishLearningProbe "$library" "$RUNNER_TEMP/$data" "$target" 2>>"$RUNNER_TEMP/engine.log" || { tail -100 "$RUNNER_TEMP/engine.log"; exit 1; }
+          done
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
