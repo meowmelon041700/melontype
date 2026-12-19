@@ -30,6 +30,11 @@ public final class T9ImportedEnglishLearningProbe {
         System.out.println("CONTROL " + code + " " + T9MixedLearnProbe.head(T9MixedLearnProbe.rows(engine), 10));
       }
       String code = "436464", target = "Gemini";
+      if (mode.equals("compete")) {
+        compete(engine, code, "革命", target);
+        compete(engine, code, target, "革命");
+        return;
+      }
       int initial = 0;
       int attempts = mode.equals("reopen") ? 0 : 10;
       for (int picks = 0; picks <= attempts; picks++) {
@@ -56,6 +61,25 @@ public final class T9ImportedEnglishLearningProbe {
     } finally {
       engine.nativeDestroy();
     }
+  }
+
+  private static void compete(RimeEngine engine, String code, String selected, String rival) throws Exception {
+    for (int picks = 0; picks <= 20; picks++) {
+      T9MixedLearnProbe.type(engine, code);
+      String[][] rows = T9MixedLearnProbe.rows(engine);
+      int rank = T9MixedLearnProbe.rank(rows, selected), rivalRank = T9MixedLearnProbe.rank(rows, rival);
+      check(rank > 0 && rivalRank > 0, "both full-code candidates must be offered");
+      if (rank < rivalRank) {
+        check(picks > 0, selected + " was already ahead of " + rival);
+        System.out.printf("COMPETE %s overtook %s after %d picks%n", selected, rival, picks);
+        return;
+      }
+      if (picks == 20) break;
+      check(engine.nativeT9SelectCandidate(rows[rank - 1][1], selected, selected.length()),
+          "selection did not consume the code");
+      check(engine.nativeT9Memorize(selected, ""), selected + " was not learned");
+    }
+    throw new AssertionError("repeated choices did not move " + selected + " ahead of " + rival);
   }
 
   private static void check(boolean ok, String message) {
