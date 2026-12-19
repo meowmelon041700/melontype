@@ -330,8 +330,12 @@ private:
     // 由 Kotlin 在 full commit 时调用 MemorizeEntry/ForgetEntry 写入（UpdateEntry）。
     the<Dictionary> dict_;
     the<UserDictionary> user_dict_;
-    the<Dictionary> english_dict_;
-    the<UserDictionary> english_user_dict_;
+    struct EnglishTable {
+        the<Dictionary> dictionary;
+        the<UserDictionary> user_dictionary;
+    };
+    EnglishTable bundled_english_;
+    EnglishTable imported_english_;
     // 音节→SyllableId 映射（惰性构建，与 UserDictionary::Lookup 的 RecruitEntry
     // 构造方式一致：GetSyllabary 返回顺序即 id）。用于把拼音音节转为原生 Code。
     std::unordered_map<std::string, SyllableId> syllabary_map_;

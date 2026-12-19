@@ -13,9 +13,9 @@ object CellDictionaryEnglish {
         MERGED("user_cyime_cells_en14", "t9_english_translator",
             "enable_completion: false, enable_sentence: false, enable_user_dict: false, initial_quality: -1, " +
                 "comment_format: [], completion_limit: 3, completion_keys: \"QETUOADGJZCBlm\""),
-        // Nine keys: quality above ordinary Chinese words; cyime_candidate_policy keeps it off the first place.
+        // Nine keys learn selected imports in their own user dictionary.
         T9("user_cyime_cells_en9", "t9_english_translator",
-            "enable_completion: false, enable_sentence: false, enable_user_dict: false, initial_quality: 1.0, " +
+            "enable_completion: false, enable_sentence: false, enable_user_dict: true, initial_quality: 1.0, " +
                 "comment_format: [], digit_suffixes: false, completion_limit: 3"),
     }
 

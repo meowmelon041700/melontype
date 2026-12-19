@@ -514,15 +514,16 @@ class PolicyTranslation : public Translation {
         std::rotate(insertion, mixed, mixed + 1);
       }
     }
-    // Imported English words (CellDictionaryEnglish) come right after the first Chinese
-    // candidate on nine keys, where short digit codes collide with common Chinese: they
-    // never take the first place from it.
+    // Keep a Chinese candidate ahead of unlearned imported English and short codes.
+    // A learned imported word typed in full competes by its native user frequency.
     if (!input.empty() && input.find_first_not_of("0123456789' ") == std::string::npos) {
-      const auto chinese = std::find_if(head_.begin(), head_.end(), [](const auto& c) {
+      const auto preferred = std::find_if(head_.begin(), head_.end(), [&](const auto& c) {
         const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
-        return !p || !p->language() || p->language()->name().rfind("user_cyime_cells_en", 0) != 0;
+        return !p || !p->language() || p->language()->name() != "user_cyime_cells_en9" ||
+               (p->entry().commit_count > 0 && p->start() == 0 && p->end() == end_ && p->end() >= 4);
       });
-      if (chinese != head_.begin() && chinese != head_.end()) std::rotate(head_.begin(), chinese, chinese + 1);
+      if (preferred != head_.begin() && preferred != head_.end())
+        std::rotate(head_.begin(), preferred, preferred + 1);
     }
     // 2026-11-08「九键打不出来 fuck、B站」: the bundled English and mixed words (B站, T恤) of nine keys and 14 keys
     // (t9_english_translator, exact_quality) come right after the Chinese candidates that spell every key of the
