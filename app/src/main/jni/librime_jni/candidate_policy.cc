@@ -517,13 +517,33 @@ class PolicyTranslation : public Translation {
     // Keep a Chinese candidate ahead of unlearned imported English and short codes.
     // A learned imported word typed in full competes by its native user frequency.
     if (!input.empty() && input.find_first_not_of("0123456789' ") == std::string::npos) {
-      const auto preferred = std::find_if(head_.begin(), head_.end(), [&](const auto& c) {
+      auto is_imported = [](const an<Phrase>& phrase) {
+        return phrase && phrase->language() && phrase->language()->name() == "user_cyime_cells_en9";
+      };
+      auto preferred = std::find_if(head_.begin(), head_.end(), [&](const auto& c) {
         const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
-        return !p || !p->language() || p->language()->name() != "user_cyime_cells_en9" ||
+        return !is_imported(p) ||
                (p->entry().commit_count > 0 && p->start() == 0 && p->end() == end_ && p->end() >= 4);
       });
-      if (preferred != head_.begin() && preferred != head_.end())
-        std::rotate(head_.begin(), preferred, preferred + 1);
+      if (preferred != head_.end()) {
+        const auto first = As<Phrase>(Candidate::GetGenuineCandidate(*preferred));
+        if (is_imported(first)) {
+          // English table qualities and Chinese decoder qualities use different
+          // scales. For competing full-code learned words, compare the same
+          // long-run selection evidence instead.
+          const auto more_used_chinese = std::find_if(preferred + 1, head_.end(), [&](const auto& c) {
+            const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
+            if (!p || HanCharacters(p->text()).empty() || Corrected(p) || !WholeAndSpelt(c, end_))
+              return false;
+            const auto sentence = As<Sentence>(p);
+            if (sentence && sentence->components().size() != 1) return false;
+            const auto& entry = sentence ? sentence->components().front() : p->entry();
+            return entry.commit_count > 0 && std::max(entry.evidence, entry.learned) > first->entry().learned;
+          });
+          if (more_used_chinese != head_.end()) preferred = more_used_chinese;
+        }
+        if (preferred != head_.begin()) std::rotate(head_.begin(), preferred, preferred + 1);
+      }
     }
     // 2026-11-08「九键打不出来 fuck、B站」: the bundled English and mixed words (B站, T恤) of nine keys and 14 keys
     // (t9_english_translator, exact_quality) come right after the Chinese candidates that spell every key of the
