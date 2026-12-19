@@ -7,6 +7,7 @@ import android.view.KeyEvent
 import android.view.inputmethod.InputConnection
 import android.widget.Toast
 import com.kingzcheung.xime.MainActivity
+import com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction
 import com.kingzcheung.xime.ui.keyboard.isHandwritingSchema
 import com.kingzcheung.xime.ui.keyboard.isT9Schema
 import com.kingzcheung.xime.ui.keyboard.JapaneseKanaAction
@@ -22,6 +23,7 @@ import com.kingzcheung.xime.settings.InputMode
 import com.kingzcheung.xime.settings.InputModes
 import com.kingzcheung.xime.settings.InputProfileSelection
 import com.kingzcheung.xime.settings.LanguagePreferences
+import com.kingzcheung.xime.settings.LanguageSwitchMode
 import com.kingzcheung.xime.settings.LanguageSwitchPreferences
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.util.FileLogger
@@ -94,12 +96,14 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     /** [englishProfile]：这一次切到英文用的方案（菜单点了「直接输入」），null 按「语言与方案」里选的。 */
     internal suspend fun switchInputMethod(targetLanguage: InputLanguage? = null,
         useLanguageKeyPreference: Boolean = false,
-        languageSwitchMode: com.kingzcheung.xime.settings.LanguageSwitchMode? = null,
+        languageSwitchMode: LanguageSwitchMode? = null,
         englishProfile: String? = null): Boolean {
         if (service.editorInputPolicy.locksNativeInput) return false
-        val fromLanguage = currentLanguage()
         val currentSchema = service.rimeEngine.getCurrentSchema()
+        if (currentSchema.isEmpty()) return false
+        val currentAscii = service.rimeEngine.isAsciiMode()
         val schemaLanguage = InputModes.languageOf(currentSchema, service.uiState.value.schemas)
+        val fromLanguage = if (currentAscii) InputLanguage.ENGLISH else schemaLanguage
         val entries = InputModes.available(service.uiState.value.schemas)
         val enabled = LanguagePreferences.enabled(service)
         val keyboardLanguages = entries.filter { it.profile.mode == InputMode.KEYBOARD }.map { it.profile.language }
@@ -110,11 +114,12 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         val available = (keyboardLanguages + listOfNotNull(nativeLanguage.takeIf { currentSchema.isNotBlank() && it in enabled })).toSet()
         // Schema-options retain explicit ASCII behavior. The language key reads its preference;
         // physical shortcuts may override this one request without changing that preference.
-        val target = targetLanguage ?: if (useLanguageKeyPreference)
-            LanguageSwitchPreferences.target(fromLanguage, nativeLanguage, LanguageSwitchPreferences.forRequest(
-                LanguageSwitchPreferences.read(service), languageSwitchMode),
+        val switchOptions = if (targetLanguage == null && useLanguageKeyPreference)
+            LanguageSwitchPreferences.forRequest(LanguageSwitchPreferences.read(service), languageSwitchMode) else null
+        val target = targetLanguage ?: if (switchOptions != null)
+            LanguageSwitchPreferences.target(fromLanguage, nativeLanguage, switchOptions,
                 InputModes.languageOrder(service), available)
-        else if (service.rimeEngine.isAsciiMode() || schemaLanguage == InputLanguage.ENGLISH) nativeLanguage else InputLanguage.ENGLISH
+        else if (fromLanguage == InputLanguage.ENGLISH) nativeLanguage else InputLanguage.ENGLISH
         if (target == null || target !in available) return false
         val localChoice = service.editorInputPolicy.schemaOverride?.takeIf { id ->
             entries.any { it.schemaId == id && it.profile.language == target }
@@ -158,7 +163,6 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         if (fromLanguage != InputLanguage.ENGLISH && !service.editorInputPolicy.scoped) {
             InputModes.rememberMode(service, currentSchema, nativeLanguage)
         }
-        if (fromLanguage != InputLanguage.ENGLISH && target == InputLanguage.ENGLISH) nativeBeforeEnglish = fromLanguage
         if (changesSchema) {
             applyPageSizeSetting(targetSchema)
             if (!service.rimeEngine.switchSchema(targetSchema)) {
@@ -169,56 +173,54 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             }
         }
         val targetAscii = englishTarget?.asciiMode == true
-        if (service.rimeEngine.isAsciiMode() != targetAscii && !service.rimeEngine.toggleAsciiMode()) {
+        // Preview ASCII only after confirming that this is a toggle within the same scheme.
+        val previewAscii = !changesSchema && currentAscii != targetAscii &&
+            switchOptions?.mode == LanguageSwitchMode.CURRENT_ENGLISH
+        if (previewAscii) withContext(Dispatchers.Main) {
+            service.uiState.value = service.uiState.value.copy(isAsciiMode = targetAscii)
+            service.keyboardViewModel.dispatch(KeyboardDispatchAction.AsciiModeChanged(targetAscii, currentSchema))
+        }
+        if ((changesSchema || currentAscii != targetAscii) && !service.rimeEngine.setOption("ascii_mode", targetAscii)) {
             FileLogger.e(XimeInputMethodService.TAG, "switchInputMethod: engine unavailable")
-            withContext(Dispatchers.Main) { Toast.makeText(service, "输入法引擎不可用，请稍后再试", Toast.LENGTH_SHORT).show() }
+            withContext(Dispatchers.Main) {
+                if (previewAscii) {
+                    service.uiState.value = service.uiState.value.copy(isAsciiMode = currentAscii)
+                    service.keyboardViewModel.dispatch(KeyboardDispatchAction.AsciiModeChanged(currentAscii, currentSchema))
+                }
+                Toast.makeText(service, "输入法引擎不可用，请稍后再试", Toast.LENGTH_SHORT).show()
+            }
             return false
         }
-        if (!service.rimeEngine.isAsciiMode()) {
-            // 回到中文/日文：按用户的「全角／半角」选择回写标点宽度。
-            // 过去只恢复 full_shape（且取自 user.yaml），与菜单显示用的是两套状态，
-            // 于是出现"显示半角、实际输出全角"。
-            service.sessionController.applyPunctuationWidth(service.rimeEngine.isAsciiMode())
-        }
-        service.editorInputPolicy.choose(service.rimeEngine.isAsciiMode(), targetSchema)
-        service.sessionController.persistSchemaOption("ascii_mode", service.rimeEngine.isAsciiMode())
-        // 换了方案就在这里先取好新方案名，和退出英文同一帧换上：以前名字要等 updateSchemaName 在后台读完，
-        // 从英文切到意大利语时空格先闪一下旧的「中文26键」（11-09）。
-        val switchedName = if (changesSchema) service.rimeEngine.getCurrentSchema().let { id ->
-            SchemaManager.getSchemaDisplayName(service, id) ?: id } else null
+        if (fromLanguage != InputLanguage.ENGLISH && target == InputLanguage.ENGLISH) nativeBeforeEnglish = fromLanguage
+        service.sessionController.applyPunctuationWidth(targetAscii)
+        service.editorInputPolicy.choose(targetAscii, targetSchema)
+        service.sessionController.persistSchemaOption("ascii_mode", targetAscii)
+        val switchedName = if (changesSchema) SchemaManager.getSchemaDisplayName(service, targetSchema) ?: targetSchema else null
         withContext(Dispatchers.Main) {
-            // 显式同步 uiState.isAsciiMode（权威源 = rime 引擎状态），
-            // 不依赖 updateUI 链路异步回写，避免键盘 UI 与 rime 状态脱钩。
-            val ascii = service.rimeEngine.isAsciiMode()
-            FileLogger.i(XimeInputMethodService.TAG, "switchInputMethod: rime ascii=$ascii, ui before=${service.uiState.value.isAsciiMode}")
-            service.uiState.value = service.uiState.value.copy(isAsciiMode = ascii,
+            // 发布已切换成功的方案。主线程临时读引擎时拿不到锁会得到空方案。
+            service.uiState.value = service.uiState.value.copy(isAsciiMode = targetAscii,
                 englishWordSourceLayout = englishSource,
-                currentSchemaId = service.rimeEngine.getCurrentSchema(),
-                schemaName = switchedName ?: service.uiState.value.schemaName)
+                currentSchemaId = targetSchema, schemaName = switchedName ?: service.uiState.value.schemaName)
             val keepHandwriting = changesSchema && handwritingOpen()
             if (changesSchema) {
                 com.kingzcheung.xime.handwriting.HandwritingEngine.release()
                 val model = service.keyboardViewModel
                 model.discardTemporaryHandwriting()
                 model.asciiStateMachine.reset()
-                model.switchMain(com.kingzcheung.xime.keyboard.MainType.FULL)
                 // All pending text was accepted above. Reset only the old T9 display/selection
                 // state here, never queue an engine clear after the new schema is installed.
                 service.keyboardCallbacks?.onT9CompositionCleared?.invoke()
                 service.t9PartialSegments.clear()
                 service.uiState.value = service.uiState.value.copy(
                     t9RightCandidateSelectedCount = 0, t9SelectedCandidatePinyin = "")
-                service.sessionController.updateSchemaName()
             }
-            if (!service.editorInputPolicy.scoped) SettingsPreferences.setCurrentSchema(service, service.rimeEngine.getCurrentSchema(),
-                com.kingzcheung.xime.settings.InputModes.languageOf(service.rimeEngine.getCurrentSchema(), service.uiState.value.schemas))
-            service.updateUI()
-            // 主线程直接权威下发键盘布局切换（与 rime 状态一致），
-            // 不依赖 Compose LaunchedEffect 侦测 uiState 后再异步 dispatch（部分机型调度延迟导致 UI 不更新）。
-            val schemaId = service.rimeEngine.getCurrentSchema()
+            if (!service.editorInputPolicy.scoped) SettingsPreferences.setCurrentSchema(service, targetSchema,
+                InputModes.languageOf(targetSchema, service.uiState.value.schemas))
             service.keyboardViewModel.dispatch(
-                com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction.AsciiModeChanged(ascii, schemaId)
+                KeyboardDispatchAction.AsciiModeChanged(targetAscii, targetSchema, openMain = changesSchema)
             )
+            if (changesSchema) service.sessionController.updateSchemaName(targetSchema)
+            service.updateUI()
             reopenHandwriting(keepHandwriting, target)
         }
         if (changesSchema) {

@@ -2582,50 +2582,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 "mode_change" -> {
                 }
                 "ime_switch" -> {
-                    // Preserve the existing immediate ASCII preview for the default behavior.
-                    // A configured cycle/pair may select another native language and cannot invert ASCII.
-                    val switchOptions = com.kingzcheung.xime.settings.LanguageSwitchPreferences.forRequest(
-                        com.kingzcheung.xime.settings.LanguageSwitchPreferences.read(service), languageSwitchMode)
-                    if (switchOptions.mode ==
-                        com.kingzcheung.xime.settings.LanguageSwitchMode.CURRENT_ENGLISH) {
-                        val state = service.uiState.value
-                        val schemaId = service.rimeEngine.getCurrentSchema()
-                        val schemaLanguage = com.kingzcheung.xime.settings.InputModes.languageOf(schemaId, state.schemas)
-                        val enabledLanguages = com.kingzcheung.xime.settings.LanguagePreferences.enabled(service)
-                        val nativeLanguageEnabled = schemaLanguage in enabledLanguages
-                        val optimisticTarget = if (nativeLanguageEnabled) !state.isAsciiMode else true
-                        // 德语这类语言上点语言键是回排第一的语言（不是英文）：不先把界面翻成英文，等切完再换。
-                        val goesHome = !state.isAsciiMode && com.kingzcheung.xime.settings.LanguageSwitchPreferences.homeFrom(
-                            schemaLanguage, com.kingzcheung.xime.settings.InputModes.languageOrder(service), enabledLanguages) != null
-                        // 英文是单词方案（英文九键、英文单词）时进出英文都要换方案，键盘不是 ascii 的 26 键英文：
-                        // 先翻成 ascii 会闪一下 26 键再变回九键（自定义版），等切完再按实际方案显示。
-                        val entries = com.kingzcheung.xime.settings.InputModes.available(state.schemas)
-                        val englishWords = com.kingzcheung.xime.settings.EnglishSchemes.isEnglishSchema(schemaId, entries) ||
-                            com.kingzcheung.xime.settings.InputModes.selectedProfiles(service)[
-                                com.kingzcheung.xime.settings.InputLanguage.ENGLISH]
-                                ?.let { com.kingzcheung.xime.settings.EnglishSchemes.isEnglishSchema(it, entries) } == true
-                        if (!goesHome && !englishWords) withEditor {
-                            service.uiState.value = service.uiState.value.copy(isAsciiMode = optimisticTarget)
-                            service.keyboardViewModel.dispatch(
-                                com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction.AsciiModeChanged(optimisticTarget, schemaId)
-                            )
-                        }
-                    }
-                    // 在 key-processing 线程上执行切换：toggleAsciiMode 阻塞等待 rimeLock
-                    // （部署/维护持锁时排队，完成后自动切换），不在主线程阻塞避免 ANR。
+                    // 方案选择和 ASCII 预览由同一条切换路径决定。
                     val t0 = System.nanoTime()
                     FileLogger.i(XimeInputMethodService.TAG, "ime_switch dispatched, ui ascii=${service.uiState.value.isAsciiMode}, thread=${Thread.currentThread().name}")
-                    if (!service.schemaController.switchInputMethod(useLanguageKeyPreference = true,
-                            languageSwitchMode = languageSwitchMode)) {
-                        // 失败后继续显示引擎的实际状态。
-                        withEditor {
-                            val actualAscii = service.rimeEngine.isAsciiMode()
-                            service.uiState.value = service.uiState.value.copy(isAsciiMode = actualAscii)
-                            service.keyboardViewModel.dispatch(
-                                com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction.AsciiModeChanged(actualAscii, service.rimeEngine.getCurrentSchema())
-                            )
-                        }
-                    }
+                    service.schemaController.switchInputMethod(useLanguageKeyPreference = true,
+                        languageSwitchMode = languageSwitchMode)
                     FileLogger.i(XimeInputMethodService.TAG, "ime_switch handled, total ${(System.nanoTime() - t0) / 1_000_000}ms (queue+rimeLock+main)")
                 }
                 "abc" -> {
