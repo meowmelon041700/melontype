@@ -505,16 +505,16 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
 
     private val schemaRefreshRevision = java.util.concurrent.atomic.AtomicLong()
 
-    internal fun updateSchemaName() {
+    internal fun updateSchemaName(confirmedSchemaId: String? = null) {
         val revision = schemaRefreshRevision.incrementAndGet()
         val context = service
         service.serviceScope.launch(Dispatchers.IO) {
             val page = service.keyboardViewModel.page.value
             val isHandwritingMode = (page.underlyingPage() as? com.kingzcheung.xime.keyboard.KeyboardPage.Main)?.type == com.kingzcheung.xime.keyboard.MainType.HANDWRITING
-            val engineSchemaId = service.rimeEngine.getCurrentSchema()
+            val engineSchemaId = confirmedSchemaId ?: service.rimeEngine.getCurrentSchema()
             // session 未就绪时 getCurrentSchema() 返回空串：用持久化方案兜底，
             // 避免空值覆盖已正确的 currentSchemaId/schemaName 导致键盘退化为全键盘
-            val currentSchemaId = when {
+            val currentSchemaId = confirmedSchemaId ?: when {
                 // 引擎已切到非手写方案时以引擎为准：键盘若仍停留手写页（部署期间
                 // fallback 的残留），钉死 handwriting 会让 UI 与引擎永久脱节，
                 // 表现为选完方案后键盘卡在手写页

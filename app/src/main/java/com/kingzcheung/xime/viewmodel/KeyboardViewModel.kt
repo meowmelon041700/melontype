@@ -452,10 +452,10 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
                 Triple(KeyboardViewState.Handwriting, KeyboardPage.Main(MainType.HANDWRITING), KeyboardLayoutState.Chinese)
             }
             is KeyboardDispatchAction.AsciiModeChanged -> {
-                if (hasTemporaryHandwriting || current is KeyboardViewState.Overlay) {
+                if (!action.openMain && (hasTemporaryHandwriting || current is KeyboardViewState.Overlay)) {
                     FileLogger.i("XimeKeyboard", "AsciiModeChanged skipped: current=$current (overlay)")
                     Triple(current, _page.value, _keyboardState.value)
-                } else if (current is KeyboardViewState.NumberPanel || current is KeyboardViewState.CommonSymbolPanel) {
+                } else if (!action.openMain && (current is KeyboardViewState.NumberPanel || current is KeyboardViewState.CommonSymbolPanel)) {
                     FileLogger.i("XimeKeyboard", "AsciiModeChanged skipped: current=$current (panel)")
                     Triple(current, _page.value, _keyboardState.value)
                 } else if (!action.isAsciiMode && isHandwritingSchema(action.schemaId)) {
