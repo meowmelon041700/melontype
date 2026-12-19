@@ -30,3 +30,40 @@ with ZipFile(apk) as archive:
     if count != 1:
         raise ValueError("Cannot restrict deployment to t9_pinyin")
     write("default.custom.yaml", defaults.encode())
+
+# Fixture using the same table and options as CellDictionaryEnglish.Kind.T9.
+source = Path("app/src/main/java/com/kingzcheung/xime/settings/CellDictionaryEnglish.kt").read_text(encoding="utf-8")
+t9_options = re.search(r'T9\("user_cyime_cells_en9", "t9_english_translator",\s*"([^"]+)"\s*\+\s*"([^"]+)"', source)
+if not t9_options:
+    raise ValueError("Could not read the T9 cell translator options")
+options = "".join(t9_options.groups())
+dict_name = "user_cyime_cells_en9"
+write("t9_pinyin.custom.yaml", f'''patch:
+  "schema/dependencies/+": ["{dict_name}"]
+  "engine/translators/@before last": "t9_english_translator@cyime_cells_en"
+  cyime_cells_en: {{dictionary: {dict_name}, {options}}}
+'''.encode())
+write(f"{dict_name}.dict.yaml", f'''---
+name: {dict_name}
+version: "1"
+sort: by_weight
+...
+Gemini\t436464\t100
+AI\t24\t100
+'''.encode())
+write(f"{dict_name}.schema.yaml", f'''schema:
+  schema_id: {dict_name}
+  name: Imported English probe
+  version: "1"
+engine:
+  processors: [speller, selector, express_editor]
+  segmentors: [abc_segmentor]
+  translators: [table_translator]
+speller:
+  alphabet: "zyxwvutsrqponmlkjihgfedcba9876543210"
+  algebra: []
+translator:
+  dictionary: {dict_name}
+  enable_completion: false
+  enable_sentence: false
+'''.encode())

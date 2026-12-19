@@ -115,19 +115,22 @@ T9Processor::T9Processor(const Ticket& ticket) : Processor(ticket) {
             if (dict_) user_dict_->Attach(dict_->primary_table(), dict_->prism());
         }
     }
-    if (auto dictionary = Dictionary::Require("dictionary")) {
-        english_dict_.reset(dictionary->Create(Ticket(engine_, "t9_english")));
-        if (english_dict_) english_dict_->Load();
-    }
-    if (english_dict_ && english_dict_->loaded()) {
-        if (auto dictionary = UserDictionary::Require("user_dictionary")) {
-            english_user_dict_.reset(dictionary->Create(Ticket(engine_, "t9_english")));
-            if (english_user_dict_) {
-                english_user_dict_->Load();
-                english_user_dict_->Attach(english_dict_->primary_table(), english_dict_->prism());
-            }
+    auto load_english = [&](const char* name_space, EnglishTable& table) {
+        const Ticket ticket(engine_, name_space);
+        if (auto dictionary = Dictionary::Require("dictionary"))
+            table.dictionary.reset(dictionary->Create(ticket));
+        if (!table.dictionary || !table.dictionary->Load()) return;
+        if (auto factory = UserDictionary::Require("user_dictionary"))
+            table.user_dictionary.reset(factory->Create(ticket));
+        if (table.user_dictionary) {
+            table.user_dictionary->Load();
+            table.user_dictionary->Attach(table.dictionary->primary_table(), table.dictionary->prism());
         }
-    }
+    };
+    load_english("t9_english", bundled_english_);
+    std::string imported_dictionary;
+    if (engine_->schema()->config()->GetString("cyime_cells_en/dictionary", &imported_dictionary))
+        load_english("cyime_cells_en", imported_english_);
     T9LOG("T9Processor created (integrated T1-T6), manual_delimiter='%c', leftPanelMode=%d, userDict=%s",
           manual_delimiter_, static_cast<int>(left_panel_mode_),
           (user_dict_ && user_dict_->loaded()) ? "on" : "off");
@@ -562,7 +565,7 @@ bool T9Processor::SelectCandidate(const std::string& candidate_pinyin,
           !input_buffer_.selections.empty() ? 1 : 0);
     // One capture per selected segment, even when its code is unavailable, so undo
     // always removes the matching selection. Missing codes must not be guessed.
-    undo_model_.PushCommitCapture(captured.text, captured.code, captured.table_code);
+    undo_model_.PushCommitCapture(captured.text, captured.code, captured.table_code, captured.imported_english);
     pending_fullcommit_capture_.reset();
     bool complete_capture = true;
     for (const auto& capture : undo_model_.commit_captures()) {
@@ -926,7 +929,7 @@ std::optional<bool> T9Processor::SelectLetterCandidate(const std::string& candid
     while (rest < input.size() && (input[rest] == manual_delimiter_ || input[rest] == ' ' || input[rest] == '\''))
         ++rest;
     // 每段一条调频捕获，整句选完后和数字串一样整句记忆（MemorizeEntry）。
-    undo_model_.PushCommitCapture(captured.text, captured.code, captured.table_code);
+    undo_model_.PushCommitCapture(captured.text, captured.code, captured.table_code, captured.imported_english);
     pending_fullcommit_capture_.reset();
     if (rest >= input.size()) {
         bool complete = true;
@@ -1122,11 +1125,16 @@ bool T9Processor::MemorizeEntry(const std::string& text,
         std::string captured_text;
         for (const auto& part : *capture) captured_text += part.text;
         if (captured_text != text) return false;
+        auto english_user_dict = [&](const T9CommitCapture& part) {
+            const auto& table = part.imported_english ? imported_english_ : bundled_english_;
+            return table.user_dictionary.get();
+        };
         // Validate the entire accepted commit before any dictionary write.
         for (const auto& part : *capture) {
             if (!part.valid()) return false;
-            if (!part.table_code.empty() && (!english_user_dict_ ||
-                !english_user_dict_->loaded() || english_user_dict_->readonly())) return false;
+            if (part.table_code.empty()) continue;
+            auto* dictionary = english_user_dict(part);
+            if (!dictionary || !dictionary->loaded() || dictionary->readonly()) return false;
         }
         bool result = true;
         std::string chinese_text;
@@ -1147,8 +1155,9 @@ bool T9Processor::MemorizeEntry(const std::string& text,
                 entry.text = part.text;
                 entry.custom_code = part.table_code;
                 if (IncognitoActive(engine_)) continue;
-                english_user_dict_->Load();
-                result = english_user_dict_->UpdateEntry(entry, 1) && result;
+                auto* dictionary = english_user_dict(part);
+                dictionary->Load();
+                result = dictionary->UpdateEntry(entry, 1) && result;
             }
         }
         flush_chinese();
@@ -1230,15 +1239,22 @@ int T9Processor::QueryRimeConsumedDigits(
             // them into the Chinese script user dictionary.
             if (capture && (genuine->type() == "table" || genuine->type() == "user_table")) {
                 auto phrase = As<Phrase>(genuine);
-                if (phrase && phrase->language() && english_dict_ && english_dict_->loaded() &&
-                    phrase->language()->name() == english_dict_->name()) {
-                    std::string code = phrase->entry().custom_code;
-                    if (code.empty()) {
-                        vector<string> syllables;
-                        if (english_dict_->Decode(phrase->code(), &syllables))
-                            for (const auto& syllable : syllables) code += syllable + " ";
+                if (phrase && phrase->language()) {
+                    const auto& name = phrase->language()->name();
+                    auto matches = [&](const EnglishTable& table) {
+                        return table.dictionary && table.dictionary->loaded() && table.dictionary->name() == name;
+                    };
+                    const bool imported = matches(imported_english_);
+                    const auto* table = imported ? &imported_english_ : matches(bundled_english_) ? &bundled_english_ : nullptr;
+                    if (table) {
+                        std::string code = phrase->entry().custom_code;
+                        if (code.empty()) {
+                            vector<string> syllables;
+                            if (table->dictionary->Decode(phrase->code(), &syllables))
+                                for (const auto& syllable : syllables) code += syllable + " ";
+                        }
+                        if (!code.empty()) *capture = {phrase->text(), {}, code, imported};
                     }
-                    if (!code.empty()) *capture = {phrase->text(), {}, code};
                 }
             } else if (capture) {
                 if (auto phrase = As<Phrase>(genuine)) {

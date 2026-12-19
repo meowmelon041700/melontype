@@ -6,12 +6,17 @@ permissions:
   contents: read
 jobs:
   replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [baseline, fixed]
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+          fetch-depth: 6
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -20,29 +25,38 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
+      - name: Restore original sources for the baseline
+        if: matrix.mode == 'baseline'
+        run: |
+          git restore --source 8c4f4dbada62f97a5ff6645267db7bb8dae133ed -- \
+            app/src/main/jni/librime-t9/src/t9_processor.h \
+            app/src/main/jni/librime-t9/src/t9_processor.cc \
+            app/src/main/jni/librime-t9/src/t9_undo_model.h \
+            app/src/main/jni/librime-t9/src/t9_undo_model.cc \
+            app/src/main/jni/librime_jni/candidate_policy.cc \
+            app/src/main/java/com/kingzcheung/xime/settings/CellDictionaryEnglish.kt
       - name: Prepare native headers
         run: bash ./gradlew :app:downloadOnnx --no-daemon
       - name: Build and replay
+        env:
+          PROBE_MODE: ${{ matrix.mode }}
         shell: bash
         run: |
           set -o pipefail
           curl --fail --location --retry 3 --silent --show-error -o "$RUNNER_TEMP/baseline.apk" https://github.com/meowmelon041700/melontype/releases/download/melon-27/CyIME-Melon-27-arm64-v8a.apk
           python .github/t9-learning-resources.py "$RUNNER_TEMP/baseline.apk" "$RUNNER_TEMP/ime-user"
-          cp -a "$RUNNER_TEMP/ime-user" "$RUNNER_TEMP/ime-user-memory"
-          printf 'Gemini\n' > "$RUNNER_TEMP/ime-user-memory/cyime_en_memory.txt"
           cache="$RUNNER_TEMP/t9-host"
           python tools/ime_lab/host_replay/build_host.py --repo . --cache "$cache" > "$RUNNER_TEMP/host.json"
           library=$(jq -r .library_dir "$RUNNER_TEMP/host.json")
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/probe" tools/ime_lab/android_replay/RimeEngine.java tools/ime_lab/host_replay/T9MixedLearnProbe.java tools/ime_lab/host_replay/T9EnglishLearningProbe.java
-          for data in ime-user ime-user-memory; do
-            target=gemini
-            if [[ "$data" == ime-user-memory ]]; then target=Gemini; fi
-            java -cp "$RUNNER_TEMP/probe" T9EnglishLearningProbe "$library" "$RUNNER_TEMP/$data" "$target" 2>>"$RUNNER_TEMP/engine.log" || { tail -100 "$RUNNER_TEMP/engine.log"; exit 1; }
-          done
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/probe" tools/ime_lab/android_replay/RimeEngine.java tools/ime_lab/host_replay/T9MixedLearnProbe.java tools/ime_lab/host_replay/T9ImportedEnglishLearningProbe.java
+          java -cp "$RUNNER_TEMP/probe" T9ImportedEnglishLearningProbe "$library" "$RUNNER_TEMP/ime-user" "$PROBE_MODE" 2>"$RUNNER_TEMP/engine.log" || { tail -80 "$RUNNER_TEMP/engine.log"; exit 1; }
+          if [[ "$PROBE_MODE" == fixed ]]; then
+            java -cp "$RUNNER_TEMP/probe" T9ImportedEnglishLearningProbe "$library" "$RUNNER_TEMP/ime-user" reopen 2>>"$RUNNER_TEMP/engine.log" || { tail -80 "$RUNNER_TEMP/engine.log"; exit 1; }
+          fi
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: host-build-logs
+          name: host-build-logs-${{ matrix.mode }}
           path: |
             ${{ runner.temp }}/t9-host/builds/*/build.log
             ${{ runner.temp }}/engine.log
