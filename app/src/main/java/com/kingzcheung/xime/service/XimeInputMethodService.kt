@@ -5213,10 +5213,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         inlineSuggestionManager?.onStartInput(attribute?.packageName)
         // 新输入框从框架给的初始光标开始记；刚撤掉过定格的编码时光标已变，等宿主报来。密码框、终端不记。
         val startConnection = currentInputConnection
-        (startConnection as? TrackedInputConnection)?.memory?.started(
-            if (detachedComposition == null) attribute?.initialSelStart ?: -1 else -1,
-            if (detachedComposition == null) attribute?.initialSelEnd ?: -1 else -1,
-            enabled = !editorSecret && !TerminalEditor.active)
+        (startConnection as? TrackedInputConnection)?.memory?.let { memory ->
+            memory.started(
+                if (detachedComposition == null) attribute?.initialSelStart ?: -1 else -1,
+                if (detachedComposition == null) attribute?.initialSelEnd ?: -1 else -1,
+                enabled = !editorSecret && !TerminalEditor.active)
+            if (AndroidPlatform.initialSurroundingText && memory.prefetchRevision() != null) {
+                val count = EditorTextMemory.CAPACITY
+                memory.learn(attribute?.getInitialTextBeforeCursor(count, 0), count)
+            }
+        }
         voicePillResumePending = pillResumeOnStart && voicePillResumeEnabled() &&
             voicePillResume.appliesTo(attribute?.packageName) && voicePillResumeFieldAllowed()
         lastClearedText = ""
@@ -5551,6 +5557,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             trackedConnection?.takeIf { it.base === base }?.let { return it }
             return TrackedInputConnection(base).also { trackedConnection = it }
         }
+    }
+
+    /** 按下先算和抬手都走这里，宿主慢时照样处理九键。 */
+    internal fun t9LeftContext(): String? {
+        if (candidateState.value.inputText.isNotEmpty() || t9PartialSegments.isNotEmpty() || isSecretEditor()) return null
+        return (currentInputConnection as? TrackedInputConnection)?.textBeforeWithoutWaiting(16, serviceScope)
     }
 
     /** 宿主报来的光标还是输入框现在的光标（Android 可能晚送一条更早的「写到末尾」）。 */

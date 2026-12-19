@@ -28,6 +28,11 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
     private var echoesCommits = false
     /** 密码框、终端：不记任何文字。 */
     private var disabled = false
+    /** 后台读期间若上屏、移光标或换输入框，旧结果不得写回。 */
+    private var revision = 0L
+
+    @Synchronized fun prefetchRevision(): Long? =
+        revision.takeIf { !disabled && !composing && currentCaret() >= 0 }
 
     /** 光标前 [length] 个字符；不确定时 null。 */
     @Synchronized fun textBefore(length: Int): String? {
@@ -42,8 +47,8 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
     }
 
     /** 刚真读到光标前的文字（要了 [requested] 个字符）。光标位置拿不准时不记。 */
-    @Synchronized fun learn(before: CharSequence?, requested: Int) {
-        if (disabled || composing || before == null) return
+    @Synchronized fun learn(before: CharSequence?, requested: Int, expectedRevision: Long? = null) {
+        if (disabled || composing || before == null || (expectedRevision != null && expectedRevision != revision)) return
         val at = currentCaret()
         if (at < 0) return
         // 短于光标位置和本次请求长度的旧回读不能当成全文缓存，否则收到正确回执后仍会一直读到旧串。
@@ -57,6 +62,7 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
         if (text == null) { carets.clear(); carets.addLast(at) }
         text = before.toString().takeLast(capacity)
         reachesStart = before.length < requested && before.length <= capacity
+        revision++
     }
 
     /** commitText 已交给宿主。 */
@@ -67,6 +73,7 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
         if (disabled || inserted.isEmpty()) return
         val at = currentCaret()
         if (at < 0) return
+        revision++
         val known = text
         if (known == null) carets.addLast(at)
         beforeCommit = known
@@ -97,6 +104,7 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
 
     /** 不是 commitText(…, 1) 的任何编辑：丢掉文字，光标位置也不再猜，等宿主下一次报来。 */
     @Synchronized fun edited() {
+        revision++
         text = null
         beforeCommit = null
         reachesStart = false
@@ -120,7 +128,9 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
             }
             edited()
         }
-        caret = if (collapsed) selStart else UNKNOWN
+        val reported = if (collapsed) selStart else UNKNOWN
+        if (reported != caret) revision++
+        caret = reported
     }
 
     /** 新输入框（或同一输入框重启）：从框架给的初始选区开始，之前的一律不算。 */

@@ -4,13 +4,22 @@ import android.app.Application
 import android.view.KeyEvent
 import android.view.inputmethod.InputConnection
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
 import org.robolectric.annotation.Config
 
 /**
@@ -111,6 +120,41 @@ class TrackedInputConnectionTest {
         val reads = host.reads
         ic.getTextBeforeCursor(2, InputConnection.GET_TEXT_WITH_STYLES)
         assertEquals(reads + 1, host.reads)
+    }
+
+    @Test fun `nine key context never waits for a slow editor and warms the cache once`() {
+        checkSlowT9Context(moveCaret = false)
+    }
+
+    @Test fun `nine key context discards a slow reply after the caret moves`() {
+        checkSlowT9Context(moveCaret = true)
+    }
+
+    private fun checkSlowT9Context(moveCaret: Boolean) = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val before = "之前的上文"
+        val host: InputConnection = mock {
+            on { getTextBeforeCursor(any(), any()) } doAnswer {
+                started.complete(Unit)
+                check(release.await(5, TimeUnit.SECONDS))
+                before
+            }
+        }
+        val ic = TrackedInputConnection(host).also { it.memory.started(before.length, before.length, enabled = true) }
+
+        val pending = try {
+            assertNull(ic.textBeforeWithoutWaiting(16, this))
+            withTimeout(5_000) { started.await() }
+            repeat(8) { assertNull(ic.textBeforeWithoutWaiting(16, this)) }
+            if (moveCaret) ic.memory.selectionReported(2, 2, -1, -1)
+            coroutineContext[Job]!!.children.single()
+        } finally {
+            release.countDown()
+        }
+        withTimeout(5_000) { pending.join() }
+        assertEquals(if (moveCaret) null else before, ic.memory.textBefore(16))
+        verify(host, times(1)).getTextBeforeCursor(EditorTextMemory.CAPACITY, 0)
     }
 
     @Test fun `password fields are never answered from memory`() {

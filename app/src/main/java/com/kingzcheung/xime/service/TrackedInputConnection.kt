@@ -7,6 +7,10 @@ import android.view.inputmethod.CorrectionInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputContentInfo
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * 宿主输入连接外面包的一层，所有调用照原样转给宿主，只有一处不同：
@@ -17,14 +21,31 @@ import android.view.inputmethod.InputContentInfo
  */
 internal class TrackedInputConnection(internal val base: InputConnection) : InputConnectionWrapper(base, false) {
     internal val memory = EditorTextMemory()
+    private val prefetching = AtomicBoolean()
+
+    /** 九键首键先用已确认的上文；等宿主回复的工作不进 UI 或按键队列。 */
+    internal fun textBeforeWithoutWaiting(n: Int, scope: CoroutineScope): String? {
+        memory.textBefore(n)?.let { return it }
+        val revision = memory.prefetchRevision() ?: return null
+        if (prefetching.compareAndSet(false, true)) {
+            scope.launch(Dispatchers.IO) {
+                if (memory.prefetchRevision() != revision) return@launch
+                val count = EditorTextMemory.CAPACITY
+                val before = runCatching { base.getTextBeforeCursor(count, 0) }.getOrNull()
+                memory.learn(before, count, expectedRevision = revision)
+            }.invokeOnCompletion { prefetching.set(false) }
+        }
+        return null
+    }
 
     override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence? {
         if (flags != 0 || n < 0) return super.getTextBeforeCursor(n, flags)
         memory.textBefore(n)?.let { return it }
         // 多要一点，后面要得更长（联想 25 字、九键 16 字）时也能直接回答；给调用方的仍是它要的长度。
         val requested = maxOf(n, EditorTextMemory.CAPACITY)
+        val revision = memory.prefetchRevision()
         val read = super.getTextBeforeCursor(requested, flags)
-        memory.learn(read, requested)
+        if (revision != null) memory.learn(read, requested, expectedRevision = revision)
         return if (read == null || read.length <= n) read else read.subSequence(read.length - n, read.length)
     }
 
