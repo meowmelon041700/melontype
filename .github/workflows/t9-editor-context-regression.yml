@@ -1,0 +1,41 @@
+name: T9 editor context regression
+on:
+  push:
+    branches: [diagnostics/t9-editor-context]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Prepare native build tools
+        run: |
+          sdkmanager "ndk;29.0.14206865"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+      - name: Run focused tests
+        run: >-
+          bash ./gradlew :app:testDebugUnitTest
+          --tests com.kingzcheung.xime.service.TrackedInputConnectionTest
+          --tests com.kingzcheung.xime.service.EditorTextMemoryTest
+          --tests com.kingzcheung.xime.service.T9SpeculationGateTest
+          --no-daemon --console=plain
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: t9-editor-context-test-results
+          path: app/build/test-results/testDebugUnitTest

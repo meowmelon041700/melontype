@@ -1713,11 +1713,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 InputCommandOwner.requireOwner().requireCurrent(service.inputReadiness, service.uiState.value.inputSessionId)
                 if (!service.inputReadiness.accepts(admission) || hasPendingCandidateCommit ||
                     service.uiState.value.currentSchemaId != schemaId) return@spec
-                // 上文：和抬手时九键 onDigitPressed 读的同一条件（ImeKeyboardCallbacks 的 t9LeftContext）。
-                val context = if (service.candidateState.value.inputText.isNotEmpty() ||
-                    service.t9PartialSegments.isNotEmpty() || service.isSecretEditor()) null
-                else runCatching { service.currentInputConnection?.getTextBeforeCursor(16, 0)?.toString() }.getOrNull()
-                service.rimeEngine.speculateT9Digit(key[0].code, schemaId, context)
+                service.rimeEngine.speculateT9Digit(key[0].code, schemaId, service.t9LeftContext())
             }
         }
     }
