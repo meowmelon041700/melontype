@@ -26,7 +26,7 @@ with ZipFile(apk) as archive:
             write(dest, data)
     defaults = archive.read("assets/default.custom.yaml").decode()
     defaults, count = re.subn(r"(?ms)^  schema_list:\s*\n.*?(?=^  [A-Za-z_]|\Z)",
-                              "  schema_list:\n    - schema: t9_pinyin\n\n", defaults, count=1)
+                              "  schema_list:\n    - schema: cyime_english_t9\n\n", defaults, count=1)
     if count != 1:
-        raise ValueError("Cannot restrict deployment to t9_pinyin")
+        raise ValueError("Cannot restrict deployment to cyime_english_t9")
     write("default.custom.yaml", defaults.encode())

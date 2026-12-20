@@ -77,14 +77,22 @@ local function filter(input, env)
     local context = env.engine.context
     local seg = context.composition:back()
     local typed = seg and context.input:sub(seg.start + 1, seg._end):gsub("[' ]", "") or ""
+    local letters = env.name_space == "letters"
     -- 英文九键（@letters）字母全点完也找；中文九键全是字母是拼好的拼音，不找。
     if #typed < 2 or #typed > 40 or not typed:match("^[%a2-9]+$") or
-            (env.name_space ~= "letters" and not typed:match("%d")) then
+            (not letters and not typed:match("%d")) then
         for cand in input:iter() do yield(cand) end
         return
     end
+    -- 给逐字母点出的拼法首位。词库和记忆中的不同大小写仍可作为候选。
+    -- 后面的 uniquifier 会合并词库里已有的同拼法候选。
+    if letters and #typed <= 32 and typed:match("^[a-z]+$") then
+        local literal = Candidate("cyime_en", seg.start, seg._end, typed, "")
+        literal.preedit = typed
+        yield(literal)
+    end
+
     -- 设置里关了「选过的词排在前面」（英文九键）或「中文九键记住字母串」时不出记住的词。
-    local letters = env.name_space == "letters"
     if (letters and context:get_option("_cyime_t9_en_picks_off")) or
             (not letters and context:get_option("_cyime_t9_letters_memory_off")) then
         for cand in input:iter() do yield(cand) end

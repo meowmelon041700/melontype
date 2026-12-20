@@ -1255,10 +1255,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             SettingsPreferences.getPrefsPublic(service).getBoolean(EnglishAutoSpace.PREF_KEY, false)
     }
 
-    /** 英文九键上屏的词：单独的 i 改成 I（开关开着时），句首首字母大写（「首字母大写」开着时）。自定义版。 */
-    private fun englishT9Case(word: String): String {
+    /** 英文九键上屏时由 Shift、手动点字母和自动大写设置决定大小写。 */
+    private fun englishT9Case(word: String, literalChoice: Boolean): String {
         // Shift（自定义版）：开着时按它改大小写，不再看句首和单独的 i。
         if (T9EnglishShift.active) return T9EnglishShift.apply(word).also { T9EnglishShift.afterCommit() }
+        if (literalChoice) return word
         if (word.isEmpty() || !word.first().isLowerCase() || !word.all { it.isLetter() || it == '\'' }) return word
         if (word == "i") return if (SettingsPreferences.getPrefsPublic(service).getBoolean(
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_CAPITAL_I_KEY, false) || englishT9SentenceStart()) "I" else word
@@ -3833,6 +3834,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 snapshot.candidates[index]
             } else null
 
+        val literalEnglishChoice = service.uiState.value.currentSchemaId == "cyime_english_t9" &&
+            selectedCandidate != null && isT9EnglishLiteralChoice(service.rimeEngine.getInput(), selectedCandidate)
+
         val candidatePinyin = if (isT9) {
             expandedCandidate?.comment
                 ?: if (index < snapshot.candidateComments.size) {
@@ -3923,9 +3927,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             } else {
                 textToMerge
             }
-            // 英文九键（自定义版）没有 Shift：句首按「首字母大写」开关把首字母大写，单独的 i 按「单独的 i 改成 I」改成 I。
             val fullCommitText = if (isT9 && typesEnglishWords(service.uiState.value.inputProfile, service.uiState.value.isAsciiMode))
-                withEditor { englishT9Case(mergedText) } else mergedText
+                withEditor { englishT9Case(mergedText, literalEnglishChoice) } else mergedText
             // 英文单词方案开着「选词后自动加空格」：点候选或按空格上屏的词后面跟一个空格，接着的键按 [EnglishAutoSpace] 处理（#311）。
             // 英文九键（自定义版）同样补空格：点候选、按空格上屏首选都走这里；中文九键由 wordsAutoSpaceAfter 排除。
             val autoSpace = wordsAutoSpaceAfter(fullCommitText)
