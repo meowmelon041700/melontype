@@ -30,7 +30,9 @@ public final class T9EnglishLetterCaseProbe {
         checkUps(engine, "ups");
         type(engine, "43556");
         choose(engine, "hello");
-        require(count(engine, "hello") == 1, "literal and dictionary candidates duplicated hello");
+        String[][] rows = engine.nativeInspectCandidates(100);
+        require(rows.length > 0 && rows[0][0].equals("hello") && count(engine, "hello") == 1,
+            "expected one leading hello for " + engine.nativeGetInput() + ": " + Arrays.deepToString(rows));
       }
     } finally {
       engine.nativeDestroy();
