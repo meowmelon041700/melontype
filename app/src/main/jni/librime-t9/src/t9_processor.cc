@@ -486,7 +486,7 @@ void T9Processor::HandleSelectionReplacementChoice(const SyllableOption& option)
 
 bool T9Processor::SelectCandidate(const std::string& candidate_pinyin,
                                    const std::string& candidate_text,
-                                   int candidate_text_length) {
+                                   int candidate_text_length, bool explicitly_selected) {
     // ── 诊断日志：入口状态 ──
     T9_SCOPED_TIMER_TAG("T9Processor", "SelectCandidate");
     T9_PERF_SCOPED_TIMER("[T9] SelectCandidate");
@@ -514,7 +514,7 @@ bool T9Processor::SelectCandidate(const std::string& candidate_pinyin,
 
     if (input_buffer_.is_empty()) {
         // 整句拂动：字母直接在 RIME input 里，选第一段不能当整句上屏（用户 11-03）。
-        if (auto letters = SelectLetterCandidate(candidate_pinyin, candidate_text)) return *letters;
+        if (auto letters = SelectLetterCandidate(candidate_pinyin, candidate_text, explicitly_selected)) return *letters;
         T9LOG(">> SelectCandidate: buffer empty → return true");
         return true;
     }
@@ -565,7 +565,8 @@ bool T9Processor::SelectCandidate(const std::string& candidate_pinyin,
           !input_buffer_.selections.empty() ? 1 : 0);
     // One capture per selected segment, even when its code is unavailable, so undo
     // always removes the matching selection. Missing codes must not be guessed.
-    undo_model_.PushCommitCapture(captured.text, captured.code, captured.table_code, captured.imported_english);
+    undo_model_.PushCommitCapture(captured.text, captured.code, captured.table_code,
+                                  captured.imported_english, explicitly_selected);
     pending_fullcommit_capture_.reset();
     bool complete_capture = true;
     for (const auto& capture : undo_model_.commit_captures()) {
@@ -911,7 +912,8 @@ bool T9Processor::FixLetter(char letter) {
 }
 
 std::optional<bool> T9Processor::SelectLetterCandidate(const std::string& candidate_pinyin,
-                                                       const std::string& candidate_text) {
+                                                       const std::string& candidate_text,
+                                                       bool explicitly_selected) {
     Context* ctx = engine_->context();
     const std::string input = ctx ? ctx->input() : std::string();
     if (input.empty()) return std::nullopt;
@@ -929,7 +931,8 @@ std::optional<bool> T9Processor::SelectLetterCandidate(const std::string& candid
     while (rest < input.size() && (input[rest] == manual_delimiter_ || input[rest] == ' ' || input[rest] == '\''))
         ++rest;
     // 每段一条调频捕获，整句选完后和数字串一样整句记忆（MemorizeEntry）。
-    undo_model_.PushCommitCapture(captured.text, captured.code, captured.table_code, captured.imported_english);
+    undo_model_.PushCommitCapture(captured.text, captured.code, captured.table_code,
+                                  captured.imported_english, explicitly_selected);
     pending_fullcommit_capture_.reset();
     if (rest >= input.size()) {
         bool complete = true;
@@ -1139,9 +1142,25 @@ bool T9Processor::MemorizeEntry(const std::string& text,
         bool result = true;
         std::string chinese_text;
         Code chinese_code;
+        constexpr size_t kMaxSelectedPhraseSyllables = 6;
+        std::set<std::pair<std::string, T9SyllableCode>> selected_phrases;
+        std::string single_text;
+        T9SyllableCode single_code;
+        auto flush_singles = [&] {
+            if (single_code.size() >= 2 && single_code.size() <= kMaxSelectedPhraseSyllables)
+                selected_phrases.emplace(single_text, single_code);
+            single_text.clear();
+            single_code.clear();
+        };
         auto flush_chinese = [&] {
             if (chinese_text.empty()) return;
+            flush_singles();
             result = WriteDictEntry(chinese_text, chinese_code, 1) && result;
+            // The whole Chinese run was already learned above.
+            selected_phrases.erase({chinese_text, T9SyllableCode(chinese_code.begin(), chinese_code.end())});
+            for (const auto& [phrase, code] : selected_phrases)
+                result = WriteDictEntry(phrase, Code(code.begin(), code.end()), 1) && result;
+            selected_phrases.clear();
             chinese_text.clear();
             chinese_code.clear();
         };
@@ -1149,6 +1168,15 @@ bool T9Processor::MemorizeEntry(const std::string& text,
             if (part.table_code.empty()) {
                 chinese_text += part.text;
                 chinese_code.insert(chinese_code.end(), part.code.begin(), part.code.end());
+                if (part.explicitly_selected && part.code.size() == 1) {
+                    // Several adjacent taps on individual characters can spell a new phrase.
+                    single_text += part.text;
+                    single_code.push_back(part.code.front());
+                } else {
+                    flush_singles();
+                    if (part.explicitly_selected && part.code.size() <= kMaxSelectedPhraseSyllables)
+                        selected_phrases.emplace(part.text, part.code);
+                }
             } else {
                 flush_chinese();
                 DictEntry entry;

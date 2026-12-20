@@ -321,7 +321,7 @@ class T9InputController(
 
     private var refinementPoll: Runnable? = null
     private fun rawDigitsForSpelling(input: String, panel: LeftPanelInfo) =
-        input.length in 6..32 && panel.selectedPinyin.isEmpty() && !panel.leftLocked &&
+        input.length in 6..80 && panel.selectedPinyin.isEmpty() && !panel.leftLocked &&
             input.all { it in '2'..'9' }
 
     private fun scheduleRefinement(revision: Long, generation: Long, admission: Long, epoch: Long,
@@ -578,12 +578,13 @@ class T9InputController(
         candidateText: String? = null,
         candidateTextLength: Int = 0,
         revision: Long,
+        fromTap: Boolean = false,
     ): Boolean? = commands.execute {
         val admission = inputAdmissionTicket() ?: return@execute null
         val epoch = inputEpoch.get()
         if (!accepts(admission, epoch)) return@execute null
         val transaction = candidatePinyin?.let {
-            rimeEngine.selectQueuedT9Candidate(it, candidateText, candidateTextLength, revision)
+            rimeEngine.selectQueuedT9Candidate(it, candidateText, candidateTextLength, revision, fromTap)
         } ?: return@execute null
         val generation = uiGeneration.incrementAndGet()
         val data = fetchAll(transaction.second)

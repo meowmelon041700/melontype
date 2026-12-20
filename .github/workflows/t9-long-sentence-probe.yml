@@ -1,0 +1,43 @@
+name: Chinese T9 long sentence replay
+on:
+  push:
+    branches: [diagnostics/t9-long-sentence]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Prepare native headers
+        run: bash ./gradlew :app:downloadOnnx --no-daemon
+      - name: Build and replay
+        shell: bash
+        run: |
+          set -o pipefail
+          curl --fail --location --retry 3 --silent --show-error -o "$RUNNER_TEMP/baseline.apk" https://github.com/meowmelon041700/melontype/releases/download/melon-31/CyIME-Melon-31-arm64-v8a.apk
+          python .github/t9-long-sentence-resources.py "$RUNNER_TEMP/baseline.apk" "$RUNNER_TEMP/ime-user"
+          cache="$RUNNER_TEMP/t9-host"
+          python tools/ime_lab/host_replay/build_host.py --repo . --cache "$cache" > "$RUNNER_TEMP/host.json"
+          library=$(jq -r .library_dir "$RUNNER_TEMP/host.json")
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/probe" tools/ime_lab/android_replay/RimeEngine.java tools/ime_lab/host_replay/T9MixedLearnProbe.java tools/ime_lab/host_replay/T9LongSentenceProbe.java
+          java -cp "$RUNNER_TEMP/probe" T9LongSentenceProbe "$library" "$RUNNER_TEMP/ime-user" 2>"$RUNNER_TEMP/engine.log" || { tail -80 "$RUNNER_TEMP/engine.log"; exit 1; }
+          java -cp "$RUNNER_TEMP/probe" T9LongSentenceProbe "$library" "$RUNNER_TEMP/ime-user" reopen 2>>"$RUNNER_TEMP/engine.log" || { tail -80 "$RUNNER_TEMP/engine.log"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: long-t9-host-logs
+          path: |
+            ${{ runner.temp }}/t9-host/builds/*/build.log
+            ${{ runner.temp }}/engine.log

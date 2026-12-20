@@ -1946,6 +1946,9 @@ class RimeEngine {
     private external fun nativeDestroy()
     private external fun nativeT9ManualSeparators(): IntArray?
     private external fun nativeT9SelectCandidate(pinyin: String, text: String?, textLength: Int): Boolean
+    private external fun nativeT9SelectCandidateWithLearning(
+        pinyin: String, text: String?, textLength: Int, explicitlySelected: Boolean,
+    ): Boolean
     private external fun nativeT9Memorize(text: String, pinyin: String): Boolean
     private external fun nativeSetIncognito(on: Boolean)
     private external fun nativeT9Forget(text: String, pinyin: String): Boolean
@@ -2126,7 +2129,9 @@ class RimeEngine {
     }
 
     @androidx.annotation.WorkerThread
-    internal fun selectQueuedT9Candidate(pinyin: String, text: String?, length: Int, revision: Long): Pair<Boolean, RimeProcessResult>? = locked {
+    internal fun selectQueuedT9Candidate(
+        pinyin: String, text: String?, length: Int, revision: Long, explicitlySelected: Boolean,
+    ): Pair<Boolean, RimeProcessResult>? = locked {
         if (!isCandidateRevisionCurrent(revision) || !isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked null
         candidateRevision.incrementAndGet()
         // A partial choice becomes history for the remaining digits (ignored after a full commit).
@@ -2135,7 +2140,7 @@ class RimeEngine {
         val caretKeys = nativePinyinEditSnapshot().getOrNull(1)?.toIntOrNull()
             ?.takeIf { it < before.length }?.let { codeKeysBefore(before, it) }
         // 繁体输出时按简体对 Rime 的词条（见 learnAsSimplified），抓到的码和上屏后学词用的字对得上。
-        val full = nativeT9SelectCandidate(pinyin, text?.let(::learnedText), length)
+        val full = nativeT9SelectCandidateWithLearning(pinyin, text?.let(::learnedText), length, explicitlySelected)
         // A caret inside the code still bounds what is left of it, as in full pinyin.
         val remaining = nativeT9GetRemainingDigits().orEmpty()
         val consumed = codeKeysBefore(before, before.length) - codeKeysBefore(remaining, remaining.length)

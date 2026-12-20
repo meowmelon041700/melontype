@@ -3849,7 +3849,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         // 传入候选文本用于 C++ (comment, text) 双条件精确定位（注释歧义防错码）。
         val fullyConsumed = if (isT9) {
             service.keyboardCallbacks?.onT9RightCandidateWillBeSelected?.invoke(
-                candidatePinyin, selectedCandidate, selectedCandidate.t9CandidateLength(), revision
+                candidatePinyin, selectedCandidate, selectedCandidate.t9CandidateLength(), revision, fromTap
             ) ?: return
         } else {
             false
@@ -4608,7 +4608,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             val word = words[i]
             val revision = service.rimeEngine.currentCandidateRevision()
             val pinyin = service.rimeEngine.candidateReading(word)?.takeIf { it.isNotBlank() } ?: break
-            val full = service.keyboardCallbacks?.onT9RightCandidateWillBeSelected?.invoke(pinyin, word, word.t9CandidateLength(), revision)
+            val full = service.keyboardCallbacks?.onT9RightCandidateWillBeSelected?.invoke(pinyin, word, word.t9CandidateLength(), revision, false)
                 ?: return
             if (full) {
                 // 不会发生（后面还有要重选的词）；万一数字已全部用完，照点候选的规矩整段上屏，不丢字。

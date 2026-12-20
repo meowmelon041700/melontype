@@ -64,7 +64,7 @@ public:
     //     几股/击鼓 均 "ji gu"）。
     bool SelectCandidate(const std::string& candidate_pinyin,
                          const std::string& candidate_text,
-                         int candidate_text_length);
+                         int candidate_text_length, bool explicitly_selected = false);
 
     // ── 用户词典调频（Kotlin 上屏路径为唯一真相源）──
     // 调频文本与拼音由 Kotlin 在 full commit（含 partial 拼接）时传入，
@@ -81,7 +81,7 @@ public:
     // 右选只占前一段时去掉这一段的字母、留下后面的继续选，返回 false（partial）；
     // 选到末尾返回 true；不是这种纯字母输入时返回 nullopt，按原逻辑处理。
     std::optional<bool> SelectLetterCandidate(const std::string& candidate_pinyin,
-                                              const std::string& candidate_text);
+                                              const std::string& candidate_text, bool explicitly_selected);
     bool HasLetterConstraints() const { return !letter_constraints_.empty(); }
     // candidate 占 RIME input 的 [rime_start, rime_end)、拼音注释为 comment 时，是否满足全部字母约束。
     bool MatchesLetterConstraints(size_t rime_start, size_t rime_end, const std::string& comment) const;

@@ -296,9 +296,9 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
             if (inputSession.initialized) it.refreshAfterPreeditEdit()
         }
         callbacks.onT9RefreshAfterPreeditEdit = { controller.refreshAfterPreeditEdit() }
-        callbacks.onT9RightCandidateWillBeSelected = { pinyin, text, textLength, revision ->
+        callbacks.onT9RightCandidateWillBeSelected = { pinyin, text, textLength, revision, fromTap ->
             if (pinyin.isNullOrBlank()) controller.onRightCandidateSelectedByDirectCommit(revision)
-            else controller.onRightCandidateSelected(pinyin, text, textLength, revision)
+            else controller.onRightCandidateSelected(pinyin, text, textLength, revision, fromTap)
         }
         callbacks.onT9ForceSendToRime = { controller.refreshRemainingInput() }
         callbacks.onT9RunLiteralInput = { controller.enqueueLiteralInput(it) }

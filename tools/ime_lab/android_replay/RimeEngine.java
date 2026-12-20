@@ -52,6 +52,8 @@ public final class RimeEngine {
     public native void nativeT9ClearComposition(int mode);
     public native boolean nativeT9SelectPinyinDirect(String pinyin, int digitLength);
     public native boolean nativeT9SelectCandidate(String pinyin, String text, int textLength);
+    public native boolean nativeT9SelectCandidateWithLearning(
+            String pinyin, String text, int textLength, boolean explicitlySelected);
     public native boolean nativeT9FixLetter(String letter);
     public native int nativeT9RefinementState();
     public native boolean nativeRefineT9Sentences();
