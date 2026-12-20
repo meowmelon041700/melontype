@@ -45,6 +45,7 @@ public final class RimeEngine {
     public native String nativeGetCurrentSchema();
     public native String nativeGetSchemaString(String schema, String key);
     public native void nativeSetOption(String option, boolean value);
+    public native void nativeSetIncognito(boolean enabled);
     public native void nativeSetNeighborMap(String encoded);
     public native void nativeSetT9LeftContext(String text);
     public native boolean nativeProcessKey(int keycode, int mask);
@@ -79,6 +80,7 @@ public final class RimeEngine {
     public native String[][] nativeInspectCandidates(int limit);
     public native void nativeDestroy();
     public native boolean nativeT9Memorize(String text, String pinyin);
+    public native boolean nativeExportUserDict(String file);
     // Host replay only (tools/ime_lab/host_replay/host_replay_jni.cc); absent from the Android library.
     public native String[] nativeHostWorkCounterNames();
     public native long[] nativeHostTakeWorkCounters();

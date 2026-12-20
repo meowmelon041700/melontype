@@ -1,5 +1,7 @@
 import com.kingzcheung.xime.rime.RimeEngine;
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 /** Replay the Chinese T9 fast menu, idle spelling correction and explicit phrase learning. */
@@ -25,25 +27,25 @@ public final class T9LongSentenceProbe {
       require(engine.nativeCreateSession() && engine.nativeSwitchSchema("t9_pinyin"), "no Chinese T9 session");
       engine.nativeSetOption("ascii_mode", false);
       if (args.length == 3 && args[2].equals("reopen")) {
-        require(isLearned(engine), "selected phrase did not persist");
+        checkLearnedPhrase(engine);
         System.out.println("REOPEN " + PHRASE + " persisted");
         return;
       }
       checkPausedMenu(engine);
-      require(!isLearned(engine), "phrase was already learned in the clean dictionary");
+      require(!hasLearnedPhrase(engine), "phrase was already learned in the clean dictionary");
 
       selectSentence(engine, true, false);
-      require(!isLearned(engine), "abandoned selection was learned");
+      require(!hasLearnedPhrase(engine), "abandoned selection was learned");
       selectSentence(engine, false, true);
-      require(!isLearned(engine), "automatic selection was learned separately");
+      require(!hasLearnedPhrase(engine), "automatic selection was learned separately");
 
-      engine.nativeSetOption("_cyime_incognito", true);
+      engine.nativeSetIncognito(true);
       selectSentence(engine, true, true);
-      engine.nativeSetOption("_cyime_incognito", false);
-      require(!isLearned(engine), "incognito selection was learned");
+      engine.nativeSetIncognito(false);
+      require(!hasLearnedPhrase(engine), "incognito selection was learned");
 
       selectSentence(engine, true, true);
-      require(isLearned(engine), "explicit picks were not learned separately");
+      checkLearnedPhrase(engine);
       System.out.println("LEARN " + PHRASE + " is a user phrase after committing " + SENTENCE);
     } finally {
       engine.nativeDestroy();
@@ -102,10 +104,28 @@ public final class T9LongSentenceProbe {
     }
   }
 
-  private static boolean isLearned(RimeEngine e) {
+  private static boolean hasLearnedPhrase(RimeEngine e) throws Exception {
+    Path snapshot = Files.createTempFile("t9-user-", ".userdb.txt");
+    try {
+      require(e.nativeExportUserDict(snapshot.toString()), "could not export the Chinese user dictionary");
+      return Files.readAllLines(snapshot).stream()
+          .map(line -> line.split("\t"))
+          .anyMatch(fields -> fields.length >= 3 && !fields[0].startsWith("#")
+              && (fields[0].equals(PHRASE) || fields[1].equals(PHRASE)));
+    } finally {
+      Files.deleteIfExists(snapshot);
+    }
+  }
+
+  private static void checkLearnedPhrase(RimeEngine e) throws Exception {
+    boolean learned = hasLearnedPhrase(e);
     type(e, T9MixedLearnProbe.digits(READING));
-    return Arrays.stream(e.nativeInspectCandidates(100))
-        .anyMatch(row -> row[0].equals(PHRASE) && row[2].equals("user_phrase"));
+    String[][] rows = e.nativeInspectCandidates(100);
+    int rank = T9MixedLearnProbe.rank(rows, PHRASE);
+    System.out.println("LEARN saved=" + learned + ", rank=" + rank +
+        (rank > 0 ? ", type=" + rows[rank - 1][2] : ", menu=" + T9MixedLearnProbe.head(rows, 16)));
+    require(learned, "explicit picks were not saved separately");
+    require(rank > 0, "the learned phrase was not offered on its own");
   }
 
   private static void clear(RimeEngine e) {
