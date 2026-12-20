@@ -35,3 +35,8 @@ object T9EnglishShift {
         if (state.intValue == ONCE) state.intValue = OFF
     }
 }
+
+/** Full lowercase letter choices bypass sentence capitalization, while Shift still applies at commit. */
+internal fun isT9EnglishLiteralChoice(input: String, candidate: String): Boolean =
+    candidate.length in 2..32 && candidate.all { it in 'a'..'z' } &&
+        input.filterNot { it == '\'' || it == ' ' } == candidate
