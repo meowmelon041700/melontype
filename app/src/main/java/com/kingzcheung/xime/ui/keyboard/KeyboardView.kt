@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import com.kingzcheung.xime.service.forgetTarget
 import com.kingzcheung.xime.service.originalRemainingStart
 import com.kingzcheung.xime.service.retypedOriginal
 import com.kingzcheung.xime.service.reselectRange
@@ -2202,7 +2203,8 @@ fun KeyboardView(
                                 if (callbacks.isCandidateSnapshotCurrent(cs)) callbacks.onEmojiCandidateTone?.invoke(
                                     railEntry?.first ?: index, railEntry != null, word, toned)
                             }
-                            deletePending = DeletePendingWord(word, pin = pinChoice(callbacks, cs, word), parts = parts, swap = swap, tones = tones) {
+                            deletePending = DeletePendingWord(word, pin = pinChoice(callbacks, cs, word), parts = parts, swap = swap, tones = tones,
+                                onHide = t9CandidateHideAction(callbacks, state.currentSchemaId, cs, railEntry?.first ?: localIdx, railEntry != null)) {
                                 if (!callbacks.isCandidateSnapshotCurrent(cs)) {
                                     android.widget.Toast.makeText(keyboardContext, "选词状态已变化，请重试", android.widget.Toast.LENGTH_SHORT).show()
                                     return@DeletePendingWord
@@ -2550,7 +2552,8 @@ fun KeyboardView(
                                     if (callbacks.isCandidateSnapshotCurrent(cs))
                                         callbacks.onEmojiCandidateTone?.invoke(entry.globalIndex, true, word, toned)
                                 }
-                                deletePending = DeletePendingWord(word, pin = pinChoice(callbacks, cs, word), parts = parts, swap = swap, tones = tones) {
+                                deletePending = DeletePendingWord(word, pin = pinChoice(callbacks, cs, word), parts = parts, swap = swap, tones = tones,
+                                    onHide = t9CandidateHideAction(callbacks, state.currentSchemaId, cs, entry.globalIndex, true)) {
                                     if (!callbacks.isCandidateSnapshotCurrent(cs)) {
                                         android.widget.Toast.makeText(keyboardContext, "选词状态已变化，请重试", android.widget.Toast.LENGTH_SHORT).show()
                                         return@DeletePendingWord
@@ -3206,6 +3209,7 @@ fun KeyboardView(
                 onCancel = { onHapticFeedback?.invoke(); deletePending = null },
                 onConfirm = { onHapticFeedback?.invoke(); deletePending = null; pending.onConfirm() },
                 pinned = pending.pin?.pinned,
+                onHide = pending.onHide?.let { hide -> { onHapticFeedback?.invoke(); deletePending = null; hide() } },
                 onPin = { onHapticFeedback?.invoke(); deletePending = null; pending.pin?.apply?.invoke() },
                 pinnedPlace = pending.pin?.pinnedPlace ?: 0,
                 placeHere = pending.pin?.placeHere ?: 0,
@@ -3625,8 +3629,8 @@ internal fun ForgetLearningConfirm(word: String, message: String?, modifier: Mod
     pinnedPlace: Int = 0, placeHere: Int = 0, onPinHere: () -> Unit = {},
     swapChars: List<String>? = null, onSwapChar: (Int) -> Unit = {},
     /** 长按候选里能换肤色的表情：原色和 5 种肤色，点一个上屏那个（[onTone]）。 */
-    tones: List<String>? = null, onTone: (String) -> Unit = {}) {
-    if (pinned == null && tones.isNullOrEmpty()) {
+    tones: List<String>? = null, onTone: (String) -> Unit = {}, onHide: (() -> Unit)? = null) {
+    if (pinned == null && tones.isNullOrEmpty() && onHide == null) {
         KeyboardConfirmCard(
             title = "忘掉学习",
             message = message ?: "删除「$word」的学习记录？词库原有的词回到原来的位置，你自己造的新词会被删掉。",
@@ -3651,7 +3655,10 @@ internal fun ForgetLearningConfirm(word: String, message: String?, modifier: Mod
             }
             null -> Unit
         }
-        add(PinCardAction("忘记", "forget-learning-confirm-forget", PinCardIcon.Forget, destructive = true, onClick = onConfirm))
+        add(PinCardAction(if (onHide == null) "忘记" else "清除学习记录",
+            "forget-learning-confirm-forget", PinCardIcon.Forget, destructive = true, onClick = onConfirm))
+        if (onHide != null) add(PinCardAction("删除候选", "candidate-hide-by-code", PinCardIcon.Forget,
+            destructive = true, onClick = onHide))
     }
     CandidatePinCard(word, message ?: if (pinned == true && pinnedPlace >= 1) "已固定在第 $pinnedPlace 位" else null,
         actions, modifier, onCancel, parts, onPart, swapChars, onSwapChar, tones, onTone)
@@ -3882,8 +3889,18 @@ internal data class DeletePendingWord(
     val swap: SentenceParts? = null,
     /** 长按候选里的表情：它的肤色（原色在前），点一个上屏那个肤色；null＝不是能换肤色的表情（不显示）。 */
     val tones: EmojiTones? = null,
+    val onHide: (() -> Unit)? = null,
     val onConfirm: () -> Unit,
 )
+
+internal fun t9CandidateHideAction(
+    callbacks: KeyboardCallbacks, schema: String, snapshot: com.kingzcheung.xime.service.CandidateState,
+    index: Int, global: Boolean,
+): (() -> Unit)? {
+    val hide = callbacks.candidateMenu.onHideT9Candidate ?: return null
+    if (schema != "t9_pinyin" || snapshot.forgetTarget(index, global) == null) return null
+    return { hide(snapshot, index, global) }
+}
 
 /** 候选里的表情能换的肤色（[com.kingzcheung.xime.data.EmojiSkinTone.variants]），和点了某个肤色后怎么上屏。 */
 internal class EmojiTones(val variants: List<String>, val pick: (String) -> Unit)

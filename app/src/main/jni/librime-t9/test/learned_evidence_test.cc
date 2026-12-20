@@ -205,8 +205,9 @@ TEST(LearnedEvidence, SchemesTurnItOn) {
     const std::string schema = ReadAll(root + file);
     ASSERT_FALSE(schema.empty()) << file;
     EXPECT_NE(schema.find("\n  learned_evidence_prior: "), std::string::npos) << file;
-    EXPECT_NE(schema.find("\n  learned_code_prior: 10\n"), std::string::npos)
-        << file << ": one pick is a tenth on every layout (learned_evidence.h)";
+    const bool numeric = std::string(file).find("/t9_pinyin.schema.yaml") != std::string::npos;
+    EXPECT_NE(schema.find(numeric ? "\n  learned_code_prior: 6\n" : "\n  learned_code_prior: 10\n"),
+              std::string::npos) << file;
   }
   const std::string gradle = ReadAll(root + "/app/build-logic/tasks-chinese.gradle.kts");
   ASSERT_FALSE(gradle.empty());

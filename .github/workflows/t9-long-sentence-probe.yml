@@ -1,4 +1,4 @@
-name: English T9 supplemental dictionary replay
+name: Chinese T9 candidate learning and removal replay
 on:
   push:
     branches: [diagnostics/t9-long-sentence]
@@ -20,30 +20,31 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
-      - name: Prepare dictionaries and native headers
-        run: bash ./gradlew :app:prepareChineseDictionaries :app:downloadOnnx --no-daemon
+      - name: Prepare native headers
+        run: bash ./gradlew :app:downloadOnnx --no-daemon
       - uses: actions/cache/restore@v6
         id: host-cache
         with:
           path: ${{ runner.temp }}/t9-host
-          key: melon-32-long-t9-host-v1
-      - name: Compare the installed and expanded dictionaries
+          key: melon-35-long-t9-host-v1
+          restore-keys: melon-32-long-t9-host-v1
+      - name: Replay learning and code-specific removal
         shell: bash
         run: |
-          curl --fail --location --retry 3 --silent --show-error -o "$RUNNER_TEMP/baseline.apk" https://github.com/meowmelon041700/melontype/releases/download/melon-33/CyIME-Melon-33-arm64-v8a.apk
+          curl --fail --location --retry 3 --silent --show-error -o "$RUNNER_TEMP/baseline.apk" https://github.com/meowmelon041700/melontype/releases/download/melon-34/CyIME-Melon-34-arm64-v8a.apk
           python .github/t9-long-sentence-resources.py "$RUNNER_TEMP/baseline.apk" "$RUNNER_TEMP/ime-user"
+          cp app/src/main/assets/rime_chinese/t9_pinyin.schema.yaml "$RUNNER_TEMP/ime-user/t9_pinyin.schema.yaml"
           python tools/ime_lab/host_replay/build_host.py --repo . --cache "$RUNNER_TEMP/t9-host" > "$RUNNER_TEMP/host.json"
           library=$(jq -r .library_dir "$RUNNER_TEMP/host.json")
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/probe" tools/ime_lab/android_replay/RimeEngine.java tools/ime_lab/host_replay/T9EnglishLetterCaseProbe.java
-          java -cp "$RUNNER_TEMP/probe" T9EnglishLetterCaseProbe "$library" "$RUNNER_TEMP/ime-user" 2>"$RUNNER_TEMP/engine.log" || { tail -50 "$RUNNER_TEMP/engine.log"; exit 1; }
-          cp app/build/generated/chinese-assets/rime_ice/cyime_t9_english_words.dict.yaml "$RUNNER_TEMP/ime-user/cyime_t9_english_words.dict.yaml"
-          java -cp "$RUNNER_TEMP/probe" T9EnglishLetterCaseProbe "$library" "$RUNNER_TEMP/ime-user" expanded-dictionary 2>>"$RUNNER_TEMP/engine.log" || { tail -50 "$RUNNER_TEMP/engine.log"; exit 1; }
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/probe" tools/ime_lab/android_replay/RimeEngine.java tools/ime_lab/host_replay/T9MixedLearnProbe.java tools/ime_lab/host_replay/T9LongSentenceProbe.java
+          java -cp "$RUNNER_TEMP/probe" T9LongSentenceProbe "$library" "$RUNNER_TEMP/ime-user" 2>"$RUNNER_TEMP/engine.log" || { tail -65 "$RUNNER_TEMP/engine.log"; exit 1; }
+          java -cp "$RUNNER_TEMP/probe" T9LongSentenceProbe "$library" "$RUNNER_TEMP/ime-user" reopen 2>>"$RUNNER_TEMP/engine.log" || { tail -65 "$RUNNER_TEMP/engine.log"; exit 1; }
       - uses: actions/cache/save@v6
         if: always() && steps.host-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/t9-host
-          key: melon-32-long-t9-host-v1
+          key: melon-35-long-t9-host-v1
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

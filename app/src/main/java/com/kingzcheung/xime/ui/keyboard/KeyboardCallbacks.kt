@@ -385,6 +385,7 @@ data class CandidateMenuCallbacks(
     val updatedTapIndex: (com.kingzcheung.xime.service.CandidateState, Int, Boolean) -> Int? = { _, _, _ -> null },
     /** 候选展开页长按删除自造词：globalIndex 为跨页全量候选列表中的索引。 */
     val onGlobalCandidateDelete: ((Int) -> Unit)? = null,
+    val onHideT9Candidate: ((com.kingzcheung.xime.service.CandidateState, Int, Boolean) -> Unit)? = null,
     /**
      * 长按候选里的表情选了一个肤色：照常选这个候选（index；global 为真时是展开列表的全局索引），上屏时表情换成 toned
      * （原表情 base）。null＝不出肤色。

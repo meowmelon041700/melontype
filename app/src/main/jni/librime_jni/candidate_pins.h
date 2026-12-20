@@ -10,6 +10,7 @@
 // without places reads "time<TAB>place" as the time and treats the pin as a front pin; a reader without schemas
 // reads the place up to the tab and ignores the rest.
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace rime { class Context; }
@@ -50,6 +51,10 @@ bool PinCode(const std::string& code, const std::string& text, int place, const 
 bool UnpinCode(const std::string& code, const std::string& text);
 // Every pin, by code, first pinned first, with the schema it was pinned in (empty for pins saved before 1.16).
 std::vector<Entry> All();
+
+// 中文九键按当前编码隐藏候选，独立于固定位置与学词记录。
+bool SetT9CandidateHidden(const std::string& code, const std::string& text, bool hidden);
+std::vector<std::pair<std::string, std::string>> HiddenT9Candidates();
 
 namespace detail {
 struct Placed { std::string text; int place = 0; };

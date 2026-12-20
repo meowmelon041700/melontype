@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.settings.WordLookup
 import com.kingzcheung.xime.ui.i18n.Text
 import com.kingzcheung.xime.ui.i18n.tr
@@ -23,21 +24,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 已删除（永久屏蔽）的字词列表：包含查词页「删除」写入的全部键盘隐藏列表（cyime-hidden）与旧版九键屏蔽列表（t9-suppressed）。
- * 支持搜索与一键放回恢复。
+ * 已删除的候选，可按文字搜索，支持恢复全局和按九键编码删除的记录。
  */
+private data class DeletedCandidate(val word: String, val t9Only: Boolean, val code: String? = null)
+
 @Composable
 internal fun T9SuppressionPanel() {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    // word -> true 为仅九键屏蔽列表，false 为全部键盘隐藏列表
-    var words by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
+    var words by remember { mutableStateOf<List<DeletedCandidate>>(emptyList()) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(context) {
         try {
-            words = withContext(Dispatchers.IO) { WordLookup.deletedEntries(context) }
+            words = withContext(Dispatchers.IO) {
+                val entries = WordLookup.deletedEntries(context).map { (text, t9Only) -> DeletedCandidate(text, t9Only) }
+                entries + RimeEngine.getInstance().hiddenT9Candidates().map { DeletedCandidate(it.text, true, it.code) }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -70,15 +74,23 @@ internal fun T9SuppressionPanel() {
         if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 16.dp)) }
         if (!busy && words.isEmpty() && error == null) item { DictionaryEmptyLine("没有删掉的候选") }
         else if (!busy && filtered.isEmpty() && error == null) item { DictionaryEmptyLine("没有找到") }
-        itemsIndexed(filtered, key = { _, (word, t9) -> (if (t9) "t9:" else "all:") + word }) { row, (word, t9) ->
-            SettingsGroupRow(row, filtered.size) { SettingsListRow(word, if (t9) "九键" else "全部键盘") {
+        itemsIndexed(filtered, key = { _, entry -> "${entry.t9Only}:${entry.code.orEmpty()}:${entry.word}" }) { row, entry ->
+            val label = entry.code?.let { "中文九键 · $it" } ?: if (entry.t9Only) "九键" else "全部键盘"
+            SettingsGroupRow(row, filtered.size) { SettingsListRow(entry.word, label) {
                 TextButton(enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
                         try {
-                            val restored = withContext(Dispatchers.IO) { WordLookup.restore(context, word) }
-                            if (restored) { words = words.filterNot { it.first == word }; error = null }
-                            else error = "恢复失败，请重试"
+                            val restored = withContext(Dispatchers.IO) {
+                                val code = entry.code
+                                if (code == null) WordLookup.restore(context, entry.word)
+                                else RimeEngine.getInstance().restoreT9Candidate(RimeEngine.HiddenT9Candidate(code, entry.word))
+                            }
+                            if (restored) {
+                                words = if (entry.code == null) words.filterNot { it.code == null && it.word == entry.word }
+                                    else words - entry
+                                error = null
+                            } else error = "恢复失败，请重试"
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
