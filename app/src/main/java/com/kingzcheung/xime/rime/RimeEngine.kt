@@ -2130,7 +2130,7 @@ class RimeEngine {
 
     @androidx.annotation.WorkerThread
     internal fun selectQueuedT9Candidate(
-        pinyin: String, text: String?, length: Int, revision: Long, explicitlySelected: Boolean,
+        pinyin: String, text: String?, length: Int, revision: Long, explicitlySelected: Boolean = false,
     ): Pair<Boolean, RimeProcessResult>? = locked {
         if (!isCandidateRevisionCurrent(revision) || !isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked null
         candidateRevision.incrementAndGet()

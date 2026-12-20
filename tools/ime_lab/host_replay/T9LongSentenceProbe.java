@@ -86,12 +86,20 @@ public final class T9LongSentenceProbe {
   }
 
   private static void pick(RimeEngine e, String word, boolean explicit, boolean full) {
+    String before = e.nativeGetInput();
     String[][] rows = e.nativeInspectCandidates(500);
     int rank = T9MixedLearnProbe.rank(rows, word);
     require(rank > 0, word + " missing for " + e.nativeGetInput() + ": " + T9MixedLearnProbe.head(rows, 12));
     require(e.nativeT9SelectCandidateWithLearning(rows[rank - 1][1], word, word.length(), explicit) == full,
         "incorrect consumption for " + word);
     e.nativeT9FlushRimeInput();
+    if (!full) {
+      // ImeKeyRouter also sends the remaining digits to Rime after a partial choice.
+      String remaining = e.nativeT9GetRemainingDigits();
+      require(!remaining.isEmpty() && remaining.length() < before.length(), "no digits consumed for " + word);
+      e.nativeSetInput(remaining);
+      e.nativeT9FlushRimeInput();
+    }
   }
 
   private static boolean isLearned(RimeEngine e) {

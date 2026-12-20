@@ -350,7 +350,9 @@ class T9InputController(
             }
         }
         refinementPoll = poll
-        mainHandler.postDelayed(poll, 100)
+        // Match the native long-input threshold. A gap between ordinary taps should not start heavy correction.
+        val longSpelling = data.result.inputText.length >= 12 && rawDigitsForSpelling(data.result.inputText, data.panel)
+        mainHandler.postDelayed(poll, if (longSpelling && attempt == 0) 300L else 100L)
     }
 
     /** 一次 flush 后取回的全部刷新数据（composition 全量 + 左栏面板 + 首音节候选）。 */
