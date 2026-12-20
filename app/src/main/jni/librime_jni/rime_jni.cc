@@ -1653,6 +1653,23 @@ public:
         return userDictionary->RestoreExact(rime::path(file));
     }
 
+    std::string hideT9Candidate(int index, bool global, const std::string& text) {
+        if (!rime || !session_id_ || index < 0 || text.empty()) return {};
+        auto session = rime::Service::instance().GetSession(session_id_);
+        if (!session || session->schema()->schema_id() != "t9_pinyin") return {};
+        auto* context = session->context();
+        const auto code = cyime::pins::ActiveCode(context);
+        if (code.empty()) return {};
+        const auto& segment = context->composition().back();
+        const auto page_size = session->schema()->page_size();
+        const size_t native_index = global ? index : segment.selected_index / page_size * page_size + index;
+        auto candidate = segment.menu ? segment.menu->GetCandidateAt(native_index) : nullptr;
+        if (!candidate || candidate->text() != text || !cyime::pins::SetT9CandidateHidden(code, text, true))
+            return {};
+        context->RefreshNonConfirmedComposition();
+        return code;
+    }
+
     // 长按删除：忘掉学习记录（forgetLearning），这个词在当前编码下固定过的也一起取消（11-24：固定的词删了还排在
     // 原位，看着像删不掉）。返回值同 forgetLearning；取消了固定时至少是 1（仍在候选里）或 3（不再出现）。
     int forgetCandidate(int index, bool global) {
@@ -3339,6 +3356,24 @@ JNIEXPORT jboolean JNICALL
 Java_com_kingzcheung_xime_rime_RimeEngine_nativeHideCandidateText(JNIEnv* env, jobject, jstring text) {
     if (!text) return JNI_FALSE;
     return cyime::HideCandidate(CandidateUtf8(env, text)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeHideT9Candidate(JNIEnv* env, jobject, jint index, jboolean global,
+                                                               jstring expected) {
+    return CandidateString(env, Rime::Instance().hideT9Candidate(index, global, CandidateUtf8(env, expected)));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeRestoreT9Candidate(JNIEnv* env, jobject, jstring code, jstring text) {
+    return cyime::pins::SetT9CandidateHidden(CandidateUtf8(env, code), CandidateUtf8(env, text), false);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeListHiddenT9Candidates(JNIEnv* env, jobject) {
+    std::vector<std::vector<std::string>> rows;
+    for (const auto& [code, text] : cyime::pins::HiddenT9Candidates()) rows.push_back({code, text});
+    return StringRows(env, rows);
 }
 
 // 按候选列表全局索引选词（跨页，供展开页本地分页点选）

@@ -539,6 +539,7 @@ internal fun rememberImeKeyboardCallbacks(
                 onGlobalCandidateDelete = { globalIndex ->
                     service.keyRouter.deleteCandidateGlobal(globalIndex)
                 },
+                onHideT9Candidate = service.keyRouter::hideT9Candidate,
                 onEmojiCandidateTone = { index, global, base, toned ->
                     service.keyRouter.selectEmojiCandidateTone(index, global, base, toned)
                 },

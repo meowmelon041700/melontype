@@ -4468,11 +4468,29 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         }
     }
 
-    /** 键盘顶上「撤销」：把刚才删掉的候选放回（用户词库、英文记忆、固定位置），再重出候选。 */
+    internal fun hideT9Candidate(snapshot: CandidateState, index: Int, global: Boolean) {
+        val target = snapshot.forgetTarget(index, global) ?: return
+        postRimeJob("hide-t9-candidate") {
+            if (!snapshot.hasSameSelectionSource(service.candidateState.value)) return@postRimeJob
+            val hidden = service.rimeEngine.hideT9CandidateAtRevision(target.index, snapshot.engineRevision, target.text, global)
+            withEditor {
+                if (hidden == null) forgetUndo.notice("未能删除「${target.text}」")
+                else {
+                    refreshAfterForget(service.uiState.value.currentSchemaId)
+                    forgetUndo.offer(hidden, "已从当前编码删除「${target.text}」")
+                }
+            }
+        }
+    }
+
+    /** 键盘顶上「撤销」：把刚才删掉的候选放回，再重出候选。 */
     internal fun undoForgetCandidate() {
         val undo = forgetUndo.take() ?: return
         postRimeJob("forget-undo") {
-            val restored = service.rimeEngine.undoForget(undo)
+            val restored = when (undo) {
+                is com.kingzcheung.xime.rime.RimeEngine.ForgetSnapshot -> service.rimeEngine.undoForget(undo)
+                is com.kingzcheung.xime.rime.RimeEngine.HiddenT9Candidate -> service.rimeEngine.restoreT9Candidate(undo)
+            }
             FileLogger.i(XimeInputMethodService.TAG, "ForgetCandidate undo: len=${undo.text.length} restored=$restored")
             withEditor {
                 refreshAfterForget(service.uiState.value.currentSchemaId)

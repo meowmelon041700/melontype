@@ -13,14 +13,14 @@ import java.io.File
  */
 internal class CandidateForgetUndo(private val service: XimeInputMethodService) {
     private val main = Handler(Looper.getMainLooper())
-    @Volatile private var pending: RimeEngine.ForgetSnapshot? = null
+    @Volatile private var pending: RimeEngine.CandidateUndo? = null
     private val expire = Runnable { dismiss() }
 
     /** 快照只留一份：下一次删除直接覆盖。 */
     val snapshotFile: File get() = File(service.cacheDir, "forget-undo/userdb.txt")
 
     /** 删掉成功、快照也留成了：显示这一行，并允许点「撤销」。 */
-    fun offer(snapshot: RimeEngine.ForgetSnapshot, message: String) = onMain {
+    fun offer(snapshot: RimeEngine.CandidateUndo, message: String) = onMain {
         main.removeCallbacks(expire)
         pending = snapshot
         canUndo.value = true
@@ -50,7 +50,7 @@ internal class CandidateForgetUndo(private val service: XimeInputMethodService) 
     }
 
     /** 点了「撤销」：拿走快照（只能用一次）并收起。 */
-    fun take(): RimeEngine.ForgetSnapshot? = pending.also { dismiss() }
+    fun take(): RimeEngine.CandidateUndo? = pending.also { dismiss() }
 
     private fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)

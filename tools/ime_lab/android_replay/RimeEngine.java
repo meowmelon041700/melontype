@@ -78,6 +78,9 @@ public final class RimeEngine {
     public native String nativeT9GetRemainingDigits();
     public native int nativeT9GetAndConsumeUndoneRightCommitCount();
     public native String[][] nativeInspectCandidates(int limit);
+    public native String nativeHideT9Candidate(int index, boolean global, String expected);
+    public native boolean nativeRestoreT9Candidate(String code, String text);
+    public native void nativeRefreshComposition();
     public native void nativeDestroy();
     public native boolean nativeT9Memorize(String text, String pinyin);
     public native boolean nativeExportUserDict(String file);

@@ -3288,6 +3288,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     pin = com.kingzcheung.xime.ui.keyboard.pinChoice(callbacks, cand, word),
                                     parts = parts,
                                     tones = tones,
+                                    onHide = com.kingzcheung.xime.ui.keyboard.t9CandidateHideAction(
+                                        callbacks, state.currentSchemaId, cand, targetIdx, false),
                                 ) {
                                     if (!callbacks.isCandidateSnapshotCurrent(cand)) {
                                         android.widget.Toast.makeText(this@XimeInputMethodService, "选词状态已变化，请重试", android.widget.Toast.LENGTH_SHORT).show()
@@ -3454,6 +3456,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     onCancel = dismissMenu,
                                     onConfirm = { dismissMenu(); pending.onConfirm() },
                                     pinned = pending.pin?.pinned,
+                                    onHide = pending.onHide?.let { hide -> { dismissMenu(); hide() } },
                                     onPin = { dismissMenu(); pending.pin?.apply?.invoke() },
                                     pinnedPlace = pending.pin?.pinnedPlace ?: 0,
                                     placeHere = pending.pin?.placeHere ?: 0,

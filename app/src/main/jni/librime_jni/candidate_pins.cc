@@ -19,6 +19,7 @@
 #include <rime/gear/translator_commons.h>
 #include <rime/menu.h>
 #include <rime/registry.h>
+#include <rime/schema.h>
 #include <rime/segmentation.h>
 #include <rime/translation.h>
 
@@ -39,6 +40,9 @@ std::vector<std::string> unreadable;           // lines kept as they are, never 
 std::filesystem::path file;
 bool writable = false;
 size_t count = 0;
+std::map<std::string, std::set<std::string>> hidden_t9;
+std::filesystem::path hidden_t9_file;
+bool hidden_t9_writable = false;
 
 bool Valid(const std::string& code, const std::string& text) {
   return !code.empty() && code.size() <= kMaxCode && !text.empty() && text.size() <= kMaxText &&
@@ -300,6 +304,28 @@ class SentenceBlockTranslation : public Translation {
   an<Candidate> current_;
 };
 
+class HiddenT9Translation : public CacheTranslation {
+ public:
+  HiddenT9Translation(an<Translation> source, std::set<std::string> hidden)
+      : CacheTranslation(source), hidden_(std::move(hidden)) { Skip(); }
+  bool Next() override {
+    if (!exhausted()) CacheTranslation::Next();
+    Skip();
+    return !exhausted();
+  }
+
+ private:
+  void Skip() {
+    while (!exhausted()) {
+      auto candidate = Peek();
+      if (candidate && !hidden_.count(candidate->text())) break;
+      CacheTranslation::Next();
+    }
+  }
+
+  std::set<std::string> hidden_;
+};
+
 // Appended by the engine after every schema's own filters (engine.cc): the emoji limit for every menu, blocked
 // sentences moved down, then the pins of the code when it has any (a pin still wins over a block).
 class PinFilter : public Filter {
@@ -309,6 +335,7 @@ class PinFilter : public Filter {
   bool AppliesToSegment(Segment* segment) override {
     pinned_.clear();
     blocked_.clear();
+    hidden_.clear();
     input_.clear();
     code_.clear();
     if (!engine_ || !segment || !engine_->context()) return false;
@@ -317,12 +344,18 @@ class PinFilter : public Filter {
       const auto code = NormalizeCode(input.substr(segment->start, segment->end - segment->start));
       pinned_ = PinsOf(code);
       blocked_ = block_file.For(code);
+      if (engine_->schema()->schema_id() == "t9_pinyin") {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = hidden_t9.find(code);
+        if (found != hidden_t9.end()) hidden_ = found->second;
+      }
       if (!blocked_.empty()) { input_ = input; code_ = code; }
     }
     return true;
   }
   an<Translation> Apply(an<Translation> translation, CandidateList*) override {
     if (!translation) return translation;
+    if (!hidden_.empty()) translation = New<HiddenT9Translation>(translation, hidden_);
     std::set<std::string> texts;
     bool pinned_emoji = false;
     for (const auto& pin : pinned_) {
@@ -338,6 +371,7 @@ class PinFilter : public Filter {
  private:
   std::vector<detail::Placed> pinned_;
   std::set<std::string> blocked_;
+  std::set<std::string> hidden_;
   std::string input_;
   std::string code_;
 };
@@ -391,6 +425,18 @@ void Initialize(const std::string& user_dir) {
     std::lock_guard<std::mutex> lock(mutex);
     file = std::filesystem::u8path(user_dir) / "cyime_pins.txt";
     Load();
+    hidden_t9_file = file.parent_path() / "cyime_t9_hidden_by_code.txt";
+    hidden_t9.clear();
+    std::error_code error;
+    const bool exists = std::filesystem::exists(hidden_t9_file, error);
+    std::ifstream in(hidden_t9_file, std::ios::binary);
+    hidden_t9_writable = !error && (!exists || in.is_open());
+    if (in) {
+      std::stringstream content;
+      content << in.rdbuf();
+      hidden_t9 = sentence_block::Parse(content.str());
+      hidden_t9_writable = !in.bad();
+    }
   }
   block_file.Open(user_dir);
   Registry::instance().Register("cyime_pins", new Component<PinFilter>());
@@ -480,6 +526,41 @@ std::vector<Entry> All() {
   std::lock_guard<std::mutex> lock(mutex);
   for (const auto& [code, list] : pins)
     for (const auto& pin : list) entries.push_back({code, pin.text, pin.place, pin.schema});
+  return entries;
+}
+
+bool SetT9CandidateHidden(const std::string& code, const std::string& text, bool hidden) {
+  std::lock_guard<std::mutex> lock(mutex);
+  if (!hidden_t9_writable || !Valid(code, text)) return false;
+  auto next = hidden_t9;
+  if (hidden) {
+    next[code].insert(text);
+  } else {
+    auto found = next.find(code);
+    if (found == next.end() || !found->second.erase(text)) return false;
+    if (found->second.empty()) next.erase(found);
+  }
+  auto pending = hidden_t9_file;
+  pending += ".tmp";
+  {
+    std::ofstream out(pending, std::ios::binary | std::ios::trunc);
+    for (const auto& [key, words] : next)
+      for (const auto& word : words) out << key << '\t' << word << '\n';
+    out.close();
+    if (!out) return false;
+  }
+  std::error_code error;
+  std::filesystem::rename(pending, hidden_t9_file, error);
+  if (error) return false;
+  hidden_t9.swap(next);
+  return true;
+}
+
+std::vector<std::pair<std::string, std::string>> HiddenT9Candidates() {
+  std::lock_guard<std::mutex> lock(mutex);
+  std::vector<std::pair<std::string, std::string>> entries;
+  for (const auto& [code, words] : hidden_t9)
+    for (const auto& word : words) entries.emplace_back(code, word);
   return entries;
 }
 

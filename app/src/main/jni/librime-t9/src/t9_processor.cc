@@ -1169,7 +1169,8 @@ bool T9Processor::MemorizeEntry(const std::string& text,
                 chinese_text += part.text;
                 chinese_code.insert(chinese_code.end(), part.code.begin(), part.code.end());
                 if (part.explicitly_selected && part.code.size() == 1) {
-                    // Several adjacent taps on individual characters can spell a new phrase.
+                    selected_phrases.emplace(part.text, part.code);
+                    // Adjacent explicit characters can also spell a new phrase.
                     single_text += part.text;
                     single_code.push_back(part.code.front());
                 } else {

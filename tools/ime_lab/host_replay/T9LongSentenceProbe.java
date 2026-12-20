@@ -29,24 +29,33 @@ public final class T9LongSentenceProbe {
       if (args.length == 3 && args[2].equals("reopen")) {
         checkLearnedPhrase(engine);
         System.out.println("REOPEN " + PHRASE + " persisted");
+        require(hasLearnedText(engine, "油"), "selected character did not persist");
+        checkHidden(engine);
+        require(engine.nativeRestoreT9Candidate("43", "和"), "could not restore the built-in character");
+        engine.nativeRefreshComposition();
+        require(rank(engine, "和") > 0, "restored candidate still missing at 43");
+        System.out.println("REOPEN code-specific deletion persisted and could be restored");
         return;
       }
       checkPausedMenu(engine);
-      require(!hasLearnedPhrase(engine), "phrase was already learned in the clean dictionary");
+      require(!hasLearnedText(engine, PHRASE), "phrase was already learned in the clean dictionary");
 
       selectSentence(engine, true, false);
-      require(!hasLearnedPhrase(engine), "abandoned selection was learned");
+      require(!hasLearnedText(engine, PHRASE) && !hasLearnedText(engine, "油"), "abandoned selection was learned");
       selectSentence(engine, false, true);
-      require(!hasLearnedPhrase(engine), "automatic selection was learned separately");
+      require(!hasLearnedText(engine, PHRASE) && !hasLearnedText(engine, "油"), "automatic selection was learned separately");
 
       engine.nativeSetIncognito(true);
       selectSentence(engine, true, true);
       engine.nativeSetIncognito(false);
-      require(!hasLearnedPhrase(engine), "incognito selection was learned");
+      require(!hasLearnedText(engine, PHRASE) && !hasLearnedText(engine, "油"), "incognito selection was learned");
 
       selectSentence(engine, true, true);
       checkLearnedPhrase(engine);
-      System.out.println("LEARN " + PHRASE + " is a user phrase after committing " + SENTENCE);
+      require(hasLearnedText(engine, "油") && !hasLearnedText(engine, "我"), "manual and automatic characters were not distinguished");
+      System.out.println("LEARN manual character 油 and phrase " + PHRASE + " after committing " + SENTENCE);
+      checkLearningOrder(engine);
+      checkCodeDeletion(engine);
     } finally {
       engine.nativeDestroy();
     }
@@ -104,21 +113,65 @@ public final class T9LongSentenceProbe {
     }
   }
 
-  private static boolean hasLearnedPhrase(RimeEngine e) throws Exception {
+  private static int rank(RimeEngine e, String text) {
+    return T9MixedLearnProbe.rank(e.nativeInspectCandidates(500), text);
+  }
+
+  private static void pickUntilAhead(RimeEngine e, String word, String rival) {
+    for (int attempt = 0; attempt <= 16; attempt++) {
+      type(e, "43");
+      int wanted = rank(e, word), other = rank(e, rival);
+      require(wanted > 0 && other > 0, "both characters should be offered for 43");
+      if (wanted < other) {
+        System.out.println("RANK " + word + " above " + rival + " after " + attempt + " picks");
+        return;
+      }
+      if (attempt == 16) break;
+      pick(e, word, true, true);
+      require(e.nativeT9Memorize(word, ""), "could not learn " + word);
+    }
+    throw new AssertionError("repeated picks did not promote " + word);
+  }
+
+  private static void checkLearningOrder(RimeEngine e) {
+    pickUntilAhead(e, "和", "个");
+    pickUntilAhead(e, "个", "和");
+    pickUntilAhead(e, "和", "个");
+  }
+
+  private static void checkHidden(RimeEngine e) {
+    type(e, "486");
+    require(rank(e, "和") > 0, "the other reading of 和 disappeared");
+    type(e, "43");
+    require(rank(e, "个") > 0 && rank(e, "和") < 0, "only 和 should be hidden at 43");
+  }
+
+  private static void checkCodeDeletion(RimeEngine e) {
+    type(e, "43");
+    int index = rank(e, "和") - 1;
+    require(index >= 0 && e.nativeHideT9Candidate(index, true, "个").isEmpty(),
+        "deletion accepted a candidate identity mismatch");
+    require("43".equals(e.nativeHideT9Candidate(index, true, "和")), "could not hide 和 at 43");
+    require(rank(e, "和") < 0, "deletion did not refresh the active menu");
+    checkHidden(e);
+    System.out.println("HIDE 和 unavailable at 43 and still available at 486");
+  }
+
+  private static boolean hasLearnedText(RimeEngine e, String text) throws Exception {
     Path snapshot = Files.createTempFile("t9-user-", ".userdb.txt");
     try {
       require(e.nativeExportUserDict(snapshot.toString()), "could not export the Chinese user dictionary");
       return Files.readAllLines(snapshot).stream()
           .map(line -> line.split("\t"))
           .anyMatch(fields -> fields.length >= 3 && !fields[0].startsWith("#")
-              && (fields[0].equals(PHRASE) || fields[1].equals(PHRASE)));
+              && (fields[0].equals(text) || fields[1].equals(text)));
     } finally {
       Files.deleteIfExists(snapshot);
     }
   }
 
   private static void checkLearnedPhrase(RimeEngine e) throws Exception {
-    boolean learned = hasLearnedPhrase(e);
+    boolean learned = hasLearnedText(e, PHRASE);
     type(e, T9MixedLearnProbe.digits(READING));
     String[][] rows = e.nativeInspectCandidates(100);
     int rank = T9MixedLearnProbe.rank(rows, PHRASE);

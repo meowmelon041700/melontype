@@ -2271,10 +2271,39 @@ class RimeEngine {
      * 用户词库整份快照（[exportUserDict] 同一格式）、两份英文记忆文件原样、固定过的位置；
      * 只在同一方案、同一串编码下能用（撤销只到下一次按键之前）。九键长句模型自己学的那一层不在里面。
      */
+    internal sealed interface CandidateUndo { val text: String }
+
     internal class ForgetSnapshot(
-        val text: String, val schemaId: String, val input: String,
+        override val text: String, val schemaId: String, val input: String,
         val userDict: File, val englishFiles: Map<String, ByteArray?>, val pinnedPlace: Int?,
-    )
+    ) : CandidateUndo
+
+    internal data class HiddenT9Candidate(val code: String, override val text: String) : CandidateUndo
+
+    @androidx.annotation.WorkerThread
+    internal fun hideT9CandidateAtRevision(index: Int, revision: Long, text: String, global: Boolean): HiddenT9Candidate? = locked {
+        if (index < 0 || text.isBlank() || !isCandidateRevisionCurrent(revision) ||
+            !isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked null
+        val code = nativeHideT9Candidate(index, global, text)?.takeIf(String::isNotEmpty) ?: return@locked null
+        candidateRevision.incrementAndGet()
+        HiddenT9Candidate(code, text)
+    }
+
+    internal fun hiddenT9Candidates(): List<HiddenT9Candidate> = locked {
+        if (!isInitialized || nativeIsMaintaining()) return@locked emptyList()
+        nativeListHiddenT9Candidates().map { HiddenT9Candidate(it[0], it[1]) }
+    }
+
+    internal fun restoreT9Candidate(entry: HiddenT9Candidate): Boolean = locked {
+        if (!isInitialized || nativeIsMaintaining() || !nativeRestoreT9Candidate(entry.code, entry.text)) return@locked false
+        candidateRevision.incrementAndGet()
+        if (nativeHasSession()) nativeRefreshComposition()
+        true
+    }
+
+    private external fun nativeHideT9Candidate(index: Int, global: Boolean, text: String): String?
+    private external fun nativeRestoreT9Candidate(code: String, text: String): Boolean
+    private external fun nativeListHiddenT9Candidates(): Array<Array<String>>
 
     /** [forgetCandidateUndoable] 的结果：[undo] 为 null 时不能撤销（快照没留成，或什么都没改）。 */
     internal class ForgetOutcome(val result: Int, val undo: ForgetSnapshot?)
