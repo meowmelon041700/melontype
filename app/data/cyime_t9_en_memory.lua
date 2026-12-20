@@ -84,18 +84,21 @@ local function filter(input, env)
         for cand in input:iter() do yield(cand) end
         return
     end
-    -- 给逐字母点出的拼法首位。词库和记忆中的不同大小写仍可作为候选。
-    -- 后面的 uniquifier 会合并词库里已有的同拼法候选。
-    if letters and #typed <= 32 and typed:match("^[a-z]+$") then
-        local literal = Candidate("cyime_en", seg.start, seg._end, typed, "")
-        literal.preedit = typed
+    -- 给逐字母点出的拼法首位。只去掉完全相同的候选，保留不同大小写。
+    local fixed = letters and #typed <= 32 and typed:match("^[a-z]+$") or nil
+    if fixed then
+        local literal = Candidate("cyime_en", seg.start, seg._end, fixed, "")
+        literal.preedit = fixed
         yield(literal)
+    end
+    local function emit(cand)
+        if cand.text ~= fixed then yield(cand) end
     end
 
     -- 设置里关了「选过的词排在前面」（英文九键）或「中文九键记住字母串」时不出记住的词。
     if (letters and context:get_option("_cyime_t9_en_picks_off")) or
             (not letters and context:get_option("_cyime_t9_letters_memory_off")) then
-        for cand in input:iter() do yield(cand) end
+        for cand in input:iter() do emit(cand) end
         return
     end
     local words = load_words(letters)
@@ -103,7 +106,7 @@ local function filter(input, env)
     for i = #words, 1, -1 do
         local w = words[i]
         local lw = w:lower()
-        if not seen[lw] then
+        if w ~= fixed and not seen[lw] then
             seen[lw] = true
             if spelled_by(w, typed) then
                 if #w:gsub("'", "") == #typed then
@@ -115,7 +118,7 @@ local function filter(input, env)
         end
     end
     if not exact and #prefixes == 0 then
-        for cand in input:iter() do yield(cand) end
+        for cand in input:iter() do emit(cand) end
         return
     end
 
@@ -146,7 +149,7 @@ local function filter(input, env)
             for _, w in ipairs(prefixes) do if not inserted[w] then yield(make(w)) end end
             prefixes = {}
         end
-        if not inserted[cand.text] then yield(cand) end
+        if not inserted[cand.text] then emit(cand) end
     end
     if exact then yield(make(exact)) end
     for _, w in ipairs(prefixes) do if not inserted[w] then yield(make(w)) end end
