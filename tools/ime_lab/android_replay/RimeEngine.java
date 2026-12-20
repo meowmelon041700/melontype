@@ -45,6 +45,7 @@ public final class RimeEngine {
     public native String nativeGetCurrentSchema();
     public native String nativeGetSchemaString(String schema, String key);
     public native void nativeSetOption(String option, boolean value);
+    public native void nativeSetIncognito(boolean enabled);
     public native void nativeSetNeighborMap(String encoded);
     public native void nativeSetT9LeftContext(String text);
     public native boolean nativeProcessKey(int keycode, int mask);

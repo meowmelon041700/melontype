@@ -39,9 +39,9 @@ public final class T9LongSentenceProbe {
       selectSentence(engine, false, true);
       require(!hasLearnedPhrase(engine), "automatic selection was learned separately");
 
-      engine.nativeSetOption("_cyime_incognito", true);
+      engine.nativeSetIncognito(true);
       selectSentence(engine, true, true);
-      engine.nativeSetOption("_cyime_incognito", false);
+      engine.nativeSetIncognito(false);
       require(!hasLearnedPhrase(engine), "incognito selection was learned");
 
       selectSentence(engine, true, true);
