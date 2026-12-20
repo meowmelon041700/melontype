@@ -8,11 +8,12 @@ public final class T9EnglishLetterCaseProbe {
   public static void main(String[] args) throws Exception {
     String user = args[1];
     boolean baseline = args.length > 2 && args[2].equals("baseline");
+    boolean expandedDictionary = args.length > 2 && args[2].equals("expanded-dictionary");
     RimeEngine.loadReplayLibrary(args[0]);
     RimeEngine engine = new RimeEngine();
     engine.nativeInitialize(user, user);
     try {
-      if (!Files.isRegularFile(Path.of(user, "build/cyime_english_t9.schema.yaml"))) {
+      if (expandedDictionary || !Files.isRegularFile(Path.of(user, "build/cyime_english_t9.schema.yaml"))) {
         engine.nativeStartMaintenance(true);
         long deadline = System.currentTimeMillis() + 300_000;
         while (engine.nativeIsMaintaining()) {
@@ -25,6 +26,7 @@ public final class T9EnglishLetterCaseProbe {
       // Simulate a phone that has previously selected the uppercase dictionary spelling.
       Files.writeString(Path.of(user, "cyime_t9_en_picks.txt"), "UPS\n");
       checkUps(engine, baseline ? "UPS" : "ups");
+      if (expandedDictionary) checkSupplement(engine);
       if (!baseline) {
         engine.nativeSetOption("_cyime_t9_en_picks_off", true);
         checkUps(engine, "ups");
@@ -37,6 +39,23 @@ public final class T9EnglishLetterCaseProbe {
     } finally {
       engine.nativeDestroy();
     }
+  }
+
+  private static void checkSupplement(RimeEngine e) {
+    for (String[] example : new String[][] {
+        {"94533473", "wildfire"}, {"2383774625", "aftershock"}, {"33493728466", "dehydration"}}) {
+      type(e, example[0]);
+      String[][] rows = e.nativeInspectCandidates(20);
+      require(rows.length > 0 && rows[0][0].equals(example[1]), "missing first candidate " + example[1]);
+      require(e.nativeSelectCandidateByGlobalIndex(0) && example[1].equals(e.nativeCommit()), "could not commit " + example[1]);
+      System.out.println(example[0] + " -> " + example[1] + " (first, committed)");
+    }
+    // beck, an original entry with weight 1, shares its code with the supplemental beak.
+    type(e, "2325");
+    String[][] rows = e.nativeInspectCandidates(20);
+    require(rows.length > 1 && rows[0][0].equals("beck") && count(e, "beak") == 1,
+        "supplement disturbed the existing candidate order: " + Arrays.deepToString(rows));
+    System.out.println("2325 preserves beck ahead of beak");
   }
 
   private static void checkUps(RimeEngine e, String expected) {
