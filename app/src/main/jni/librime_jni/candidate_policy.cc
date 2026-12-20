@@ -1,4 +1,5 @@
 #include "candidate_policy.h"
+#include "../cyime_rime/t9_typing_correction.h"
 #include "candidate_pins.h"
 #include "basic_particle_choices.h"
 #include "mixed_input.h"
@@ -1429,8 +1430,7 @@ bool RefineOmission(rime::Context* context) {
   if (!context || context->input().size() < 4 || context->input().size() > 80 ||
       // Letters: a-z, and the 14-key merged keys (QETUOADGJZCB); a scheme without a pause prism for them finds nothing.
       (context->input().find_first_not_of("abcdefghijklmnopqrstuvwxyzQETUOADGJZCB") != std::string::npos &&
-       (context->input().size() < 6 || context->input().size() > 32 ||
-        context->input().find_first_not_of("23456789") != std::string::npos)) ||
+       (context->input().size() < 6 || context->input().find_first_not_of("23456789") != std::string::npos)) ||
       context->caret_pos() != context->input().size() || context->composition().size() != 1 ||
       context->composition().back().status >= rime::Segment::kSelected ||
       context->composition().back().selected_index != 0) return false;
@@ -1446,7 +1446,13 @@ bool RefineOmission(rime::Context* context) {
       (registered == spelling_policies.end() || !registered->second->PauseLookup(context->input().size())))
     return false;
   const auto policy = numeric ? registered : spelling_policies.end();
-  if (policy != spelling_policies.end()) {
+  const bool beyond_edit_window = context->input().size() > kT9PauseCorrectionWindow;
+  const bool long_correction = numeric && IsLongT9DigitInput(context->input()) &&
+      (context->get_option("cyime_t9_typing_correction") ||
+       (beyond_edit_window && (!context->get_option("_cyime_digit_tap_off") ||
+                               !context->get_option("_cyime_digit_swap_off"))));
+  if (numeric && !long_correction && beyond_edit_window) return false;
+  if (policy != spelling_policies.end() && !beyond_edit_window) {
     auto* edits = policy->second->Edits();
     auto first = original.menu->GetCandidateAt(0);
     // The keyboard's switches (邻键纠错, 顺序纠错, 漏键纠错) reach nine keys as session options, off when set.
@@ -1463,19 +1469,22 @@ bool RefineOmission(rime::Context* context) {
       if (!present) break;
       if (present->text() == digit_edit->text()) digit_edit.reset();
     }
-    if (!digit_edit && !policy->second->HasOmission()) return false;
+    if (!digit_edit && !long_correction && !policy->second->HasOmission()) return false;
   }
   struct Scope {
-    Scope(rime::Context* ctx, an<Candidate> digit_edit, bool sentences) : sentences(sentences) {
+    Scope(rime::Context* ctx, an<Candidate> digit_edit, bool sentences, bool long_correction)
+        : sentences(sentences) {
       omission_context = ctx; omission_inserted = false; completion_led = false; pending_digit_edit = std::move(digit_edit);
       if (sentences) rime::T9SetRefiningSentences(true);
+      t9_typing_correction_on_pause = long_correction;
     }
     ~Scope() {
       omission_context = nullptr; pending_digit_edit.reset();
       if (sentences) rime::T9SetRefiningSentences(false);
+      t9_typing_correction_on_pause = false;
     }
     const bool sentences;
-  } scope(context, digit_edit, sentences);
+  } scope(context, digit_edit, sentences, long_correction);
   if (!context->RefreshNonConfirmedComposition() || context->composition().empty()) return false;
   auto menu = context->composition().back().menu;
   if (!menu) return false;
@@ -1531,6 +1540,19 @@ bool RefineOmission(rime::Context* context) {
           keep = true;
           break;
         }
+      }
+    }
+  }
+  if (!keep && long_correction) {
+    for (size_t i = 0; i < 5; ++i) {
+      const auto corrected = menu->GetCandidateAt(i);
+      if (!corrected || corrected->end() != context->input().size()) continue;
+      const auto phrase = As<Phrase>(Candidate::GetGenuineCandidate(corrected));
+      if (!phrase || phrase->correction_marks().find('=') == string::npos) continue;
+      const auto before = original.menu->GetCandidateAt(i);
+      if (!before || before->text() != corrected->text() || before->end() != corrected->end()) {
+        keep = true;
+        break;
       }
     }
   }

@@ -126,7 +126,7 @@ data class KeyboardCallbacks(
         set(value) { t9.onT9RefreshAfterPreeditEdit = value }
     val onT9ReplaceFullPinyin: ((String) -> Unit)? get() = t9.onT9ReplaceFullPinyin
     val onT9RightCommitUndone: ((Int) -> Unit)? get() = t9.onT9RightCommitUndone
-    var onT9RightCandidateWillBeSelected: (suspend (String?, String?, Int, Long) -> Boolean?)?
+    var onT9RightCandidateWillBeSelected: (suspend (String?, String?, Int, Long, Boolean) -> Boolean?)?
         get() = t9.onT9RightCandidateWillBeSelected
         set(value) { t9.onT9RightCandidateWillBeSelected = value }
     val onT9SwitchAway: (() -> Unit)? get() = t9.onT9SwitchAway
@@ -297,7 +297,7 @@ data class T9Callbacks(
      * @param text 候选词文本（可空），用于 C++ (comment, text) 双条件精确定位
      * @param textLength 候选词文字长度（汉字数），0 表示未知
      */
-    var onT9RightCandidateWillBeSelected: (suspend (String?, String?, Int, Long) -> Boolean?)? = null,
+    var onT9RightCandidateWillBeSelected: (suspend (String?, String?, Int, Long, Boolean) -> Boolean?)? = null,
     /**
      * T9 键盘切换离开（至数字/英文键盘）时调用。
      * 服务层负责提交首位候选词并清理 T9 状态。

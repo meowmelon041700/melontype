@@ -253,8 +253,9 @@ void T9UndoModel::Clear() {
 }
 
 void T9UndoModel::PushCommitCapture(const std::string& text, const T9SyllableCode& code,
-                                  const std::string& table_code, bool imported_english) {
-    commit_captures_.push_back({text, code, table_code, imported_english});
+                                  const std::string& table_code, bool imported_english,
+                                  bool explicitly_selected) {
+    commit_captures_.push_back({text, code, table_code, imported_english, explicitly_selected});
 }
 
 std::optional<T9CommitCapture> T9UndoModel::PopLastCommitCapture() {

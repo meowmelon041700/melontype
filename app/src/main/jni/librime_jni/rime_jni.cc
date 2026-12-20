@@ -4302,14 +4302,8 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeIsModuleRegistered(
 // 委托给 T9RightCommitHandler 三层消费算法（设计稿 §6.2）。
 // 注：传入候选拼音注释（comment）、候选文本与候选词字数，而非索引，避免翻页后索引错位。
 // 用户词典调频不在此处进行——由 Kotlin 在 full commit 上屏后经 nativeT9Memorize 单独调用。
-JNIEXPORT jboolean JNICALL
-Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9SelectCandidate(
-    JNIEnv* env,
-    jobject thiz,
-    jstring pinyin,
-    jstring text,
-    jint text_length
-) {
+static jboolean SelectT9Candidate(JNIEnv* env, jstring pinyin, jstring text, jint text_length,
+                                  bool explicitly_selected) {
     rime::T9Processor* proc = rime::T9ProcessorRequire();
     if (!proc) {
         LOGE("nativeT9SelectCandidate: no active T9Processor");
@@ -4318,9 +4312,21 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9SelectCandidate(
     const char* p = env->GetStringUTFChars(pinyin, nullptr);
     if (!p) return JNI_FALSE;
     const auto candidate_text = CandidateUtf8(env, text);
-    bool result = proc->SelectCandidate(std::string(p), candidate_text, text_length);
+    bool result = proc->SelectCandidate(std::string(p), candidate_text, text_length, explicitly_selected);
     env->ReleaseStringUTFChars(pinyin, p);
     return result ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9SelectCandidate(
+    JNIEnv* env, jobject, jstring pinyin, jstring text, jint text_length) {
+    return SelectT9Candidate(env, pinyin, text, text_length, false);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9SelectCandidateWithLearning(
+    JNIEnv* env, jobject, jstring pinyin, jstring text, jint text_length, jboolean explicitly_selected) {
+    return SelectT9Candidate(env, pinyin, text, text_length, explicitly_selected);
 }
 
 // T9 用户词典写入/回滚公共实现（memorize=true → commits=+1；false → commits=-1）。

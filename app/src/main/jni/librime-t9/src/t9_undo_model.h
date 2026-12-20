@@ -23,6 +23,7 @@ struct T9CommitCapture {
     T9SyllableCode code;
     std::string table_code;
     bool imported_english = false;
+    bool explicitly_selected = false;
     bool valid() const { return !text.empty() && (!code.empty() || !table_code.empty()); }
 };
 
@@ -156,7 +157,8 @@ public:
     // （无声调拼音解析会命中轻声音节，如带声调方案 计划→ji/hua 轻声，导致丢声调）。
     // Clear() 一并清空；MemorizeEntry 全量消费、ForgetEntry 弹栈回滚。
     void PushCommitCapture(const std::string& text, const T9SyllableCode& code,
-                           const std::string& table_code = "", bool imported_english = false);
+                           const std::string& table_code = "", bool imported_english = false,
+                           bool explicitly_selected = false);
     // 全部捕获（按选择顺序）；MemorizeEntry 校验文本拼接/音节数后消费。
     const std::vector<T9CommitCapture>& commit_captures() const {
         return commit_captures_;

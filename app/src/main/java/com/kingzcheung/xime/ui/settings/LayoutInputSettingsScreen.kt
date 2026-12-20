@@ -416,12 +416,8 @@ internal fun NeighborCorrectionSection() {
         }
         if (support.nineKey) {
             HorizontalDivider()
-            // 11-30 他要的：做成开关，说明里写打字慢多少（性能表里这一项的中位数，平板实测后更新）。
-            val typingCost = rememberPerformanceCostSource()?.device?.items
-                ?.get(com.kingzcheung.xime.settings.PerformanceCosts.Item.T9_TYPING_CORRECTION.id)?.keyMs
             SettingsToggleItem(Icons.TwoTone.Spellcheck, "九键打字时纠错",
-                "按到旁边的键、多按一下，不用停下就纠回" +
-                    (typingCost?.let { "；打字约慢 ${kotlin.math.round(it).toInt().coerceAtLeast(1)} ms" } ?: ""),
+                "短输入时立即检查邻键误触和多按。长句先出候选，停手后再检查。",
                 checked = settings.t9TypingCorrection, onCheckedChange = {
                     settings.copy(t9TypingCorrection = it).save(context)
                 },

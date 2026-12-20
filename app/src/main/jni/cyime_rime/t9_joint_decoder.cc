@@ -36,6 +36,7 @@
 #include <utf8.h>
 
 #include "t9_script_options.h"
+#include "t9_typing_correction.h"
 
 namespace rime {
 
@@ -524,7 +525,9 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
   };
   const string cache_key = q.input + "#" + std::to_string(q.start) +
                            "#" + std::to_string(q.end_of_input);
-  if (o.t9_decoded_cache_ && (!q.enable_correction || o.t9_cache_with_correction_) &&
+  // The paused graph contains corrected edges that must never be reused by the next key.
+  if (o.t9_decoded_cache_ && !t9_typing_correction_on_pause &&
+      (!q.enable_correction || o.t9_cache_with_correction_) &&
       !q.translator->strict_spelling()) {
     auto& owned = q.translator->t9_joint_cache;
     if (!owned) owned = New<T9JointCache>();

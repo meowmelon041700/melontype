@@ -321,7 +321,7 @@ class T9InputController(
 
     private var refinementPoll: Runnable? = null
     private fun rawDigitsForSpelling(input: String, panel: LeftPanelInfo) =
-        input.length in 6..32 && panel.selectedPinyin.isEmpty() && !panel.leftLocked &&
+        input.length in 6..80 && panel.selectedPinyin.isEmpty() && !panel.leftLocked &&
             input.all { it in '2'..'9' }
 
     private fun scheduleRefinement(revision: Long, generation: Long, admission: Long, epoch: Long,
@@ -350,7 +350,9 @@ class T9InputController(
             }
         }
         refinementPoll = poll
-        mainHandler.postDelayed(poll, 100)
+        // Match the native long-input threshold. A gap between ordinary taps should not start heavy correction.
+        val longSpelling = data.result.inputText.length >= 12 && rawDigitsForSpelling(data.result.inputText, data.panel)
+        mainHandler.postDelayed(poll, if (longSpelling && attempt == 0) 300L else 100L)
     }
 
     /** 一次 flush 后取回的全部刷新数据（composition 全量 + 左栏面板 + 首音节候选）。 */
@@ -578,12 +580,13 @@ class T9InputController(
         candidateText: String? = null,
         candidateTextLength: Int = 0,
         revision: Long,
+        fromTap: Boolean = false,
     ): Boolean? = commands.execute {
         val admission = inputAdmissionTicket() ?: return@execute null
         val epoch = inputEpoch.get()
         if (!accepts(admission, epoch)) return@execute null
         val transaction = candidatePinyin?.let {
-            rimeEngine.selectQueuedT9Candidate(it, candidateText, candidateTextLength, revision)
+            rimeEngine.selectQueuedT9Candidate(it, candidateText, candidateTextLength, revision, fromTap)
         } ?: return@execute null
         val generation = uiGeneration.incrementAndGet()
         val data = fetchAll(transaction.second)
