@@ -55,9 +55,9 @@ public final class T9LongSentenceProbe {
       checkLearnedPhrase(engine);
       require(hasLearnedText(engine, "油") && !hasLearnedText(engine, "我"), "manual and automatic characters were not distinguished");
       System.out.println("LEARN manual character 油 and phrase " + PHRASE + " after committing " + SENTENCE);
-      checkRareCharacterPreference(engine);
       checkLearningOrder(engine);
       checkRepeatedCharacterChoice(engine);
+      checkChangedCharacterHabit(engine);
       checkCodeDeletion(engine);
     } finally {
       engine.nativeDestroy();
@@ -142,24 +142,25 @@ public final class T9LongSentenceProbe {
     pickUntilAhead(e, "和", "个");
   }
 
-  private static void checkRareCharacterPreference(RimeEngine e) throws Exception {
-    e.nativeSetT9LeftContext("我曾");
-    for (int i = 0; i < 2; ++i) {
+  private static void checkChangedCharacterHabit(RimeEngine e) throws Exception {
+    for (int i = 0; i < 32; ++i) {
       type(e, "43");
-      pick(e, "鸽", true, true);
-      require(e.nativeT9Memorize("鸽", ""), "could not save 鸽");
+      pick(e, "和", true, true);
+      require(e.nativeT9Memorize("和", ""), "could not save an older choice of 和");
     }
-    require(hasLearnedText(e, "鸽"), "鸽 did not reach the user dictionary");
-    boolean promoted = true;
-    for (String context : new String[] {"我曾", "我", "共和", "缓", "来回", "是", ""}) {
-      e.nativeSetT9LeftContext(context);
+    // Age the previously selected characters using ordinary commits of another reading.
+    for (int i = 0; i < 700; ++i)
+      require(e.nativeT9Memorize("昨", "zuo"), "could not advance the user dictionary");
+    type(e, "43");
+    require(rank(e, "和") < rank(e, "个"), "fixture did not establish the old preference");
+    for (int i = 0; i < 4; ++i) {
+      e.nativeSetT9LeftContext("个".repeat(i));
       type(e, "43");
-      int wanted = rank(e, "鸽"), rival = rank(e, "和");
-      System.out.println("RARE 43 with [" + context + "]: 鸽=" + wanted + ", 和=" + rival);
-      promoted &= wanted > 0 && rival > 0 && wanted < rival;
+      pick(e, "个", true, true);
+      require(e.nativeT9Memorize("个", ""), "could not save a recent choice of 个");
     }
-    require(promoted, "two recorded choices of 鸽 did not put it ahead of unlearned 和");
-    e.nativeSetT9LeftContext(null);
+    require(hasLearnedText(e, "个"), "个 did not reach the user dictionary");
+    checkCharacterContexts(e, "个", "和");
   }
 
   private static void checkRepeatedCharacterChoice(RimeEngine e) throws Exception {
