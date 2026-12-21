@@ -27,7 +27,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/t9-host
           key: melon-37-picked-t9-host-v1
-          restore-keys: melon-36-single-t9-host-v2
       - name: Replay learning and code-specific removal
         shell: bash
         run: |

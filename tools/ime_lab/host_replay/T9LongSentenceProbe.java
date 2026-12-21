@@ -36,6 +36,7 @@ public final class T9LongSentenceProbe {
         require(rank(engine, "和") > 0, "restored candidate still missing at 43");
         checkCharacterContexts(engine, "个", "和");
         checkPickedWordOrder(engine, false);
+        checkPickedEnglishWord(engine, false);
         System.out.println("REOPEN code-specific deletion persisted and could be restored");
         return;
       }
@@ -57,6 +58,7 @@ public final class T9LongSentenceProbe {
       require(hasLearnedText(engine, "油") && !hasLearnedText(engine, "我"), "manual and automatic characters were not distinguished");
       System.out.println("LEARN manual character 油 and phrase " + PHRASE + " after committing " + SENTENCE);
       checkPickedWordOrder(engine, true);
+      checkPickedEnglishWord(engine, true);
       checkLearningOrder(engine);
       checkRepeatedCharacterChoice(engine);
       checkChangedCharacterHabit(engine);
@@ -182,7 +184,8 @@ public final class T9LongSentenceProbe {
       pick(e, "指导", true, true);
       require(e.nativeT9Memorize("指导", ""), "could not save 指导");
       type(e, "944326");
-      require(rank(e, "指导") > 0 && rank(e, "指导") < rank(e, "知道"),
+      int picked = rank(e, "指导"), bundled = rank(e, "知道");
+      require(picked > 0 && picked < bundled,
           "a single confirmed choice should outrank the bundled candidate");
       pick(e, "直到", true, true);
       require(e.nativeT9Memorize("直到", ""), "could not save 直到");
@@ -194,6 +197,18 @@ public final class T9LongSentenceProbe {
     System.out.println("PICKED 944326: 指导=" + teaching + ", 直到=" + until + ", 知道=" + know);
     require(teaching > 0 && until > 0 && know > Math.max(teaching, until),
         "both picked words must stay ahead of the bundled candidate");
+  }
+
+  private static void checkPickedEnglishWord(RimeEngine e, boolean learn) {
+    if (learn) {
+      type(e, "436464");
+      pick(e, "gemini", true, true);
+      require(e.nativeT9Memorize("gemini", ""), "could not save gemini");
+    }
+    type(e, "436464");
+    int position = rank(e, "gemini");
+    System.out.println("PICKED 436464: gemini=" + position);
+    require(position == 1, "an exact selected English word should precede unpicked words in Chinese T9");
   }
 
   private static void checkCharacterContexts(RimeEngine e, String word, String rival) {
