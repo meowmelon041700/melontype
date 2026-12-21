@@ -34,6 +34,7 @@ public final class T9LongSentenceProbe {
         require(engine.nativeRestoreT9Candidate("43", "和"), "could not restore the built-in character");
         engine.nativeRefreshComposition();
         require(rank(engine, "和") > 0, "restored candidate still missing at 43");
+        checkCharacterContexts(engine, "个", "和");
         System.out.println("REOPEN code-specific deletion persisted and could be restored");
         return;
       }
@@ -55,6 +56,8 @@ public final class T9LongSentenceProbe {
       require(hasLearnedText(engine, "油") && !hasLearnedText(engine, "我"), "manual and automatic characters were not distinguished");
       System.out.println("LEARN manual character 油 and phrase " + PHRASE + " after committing " + SENTENCE);
       checkLearningOrder(engine);
+      checkRepeatedCharacterChoice(engine);
+      checkChangedCharacterHabit(engine);
       checkCodeDeletion(engine);
     } finally {
       engine.nativeDestroy();
@@ -137,6 +140,49 @@ public final class T9LongSentenceProbe {
     pickUntilAhead(e, "和", "个");
     pickUntilAhead(e, "个", "和");
     pickUntilAhead(e, "和", "个");
+  }
+
+  private static void checkChangedCharacterHabit(RimeEngine e) throws Exception {
+    for (int i = 0; i < 32; ++i) {
+      type(e, "43");
+      pick(e, "和", true, true);
+      require(e.nativeT9Memorize("和", ""), "could not save an older choice of 和");
+    }
+    // Age the previously selected characters using ordinary commits of another reading.
+    for (int i = 0; i < 700; ++i)
+      require(e.nativeT9Memorize("昨", "zuo"), "could not advance the user dictionary");
+    type(e, "43");
+    require(rank(e, "和") < rank(e, "个"), "fixture did not establish the old preference");
+    for (int i = 0; i < 4; ++i) {
+      e.nativeSetT9LeftContext("个".repeat(i));
+      type(e, "43");
+      pick(e, "个", true, true);
+      require(e.nativeT9Memorize("个", ""), "could not save a recent choice of 个");
+    }
+    require(hasLearnedText(e, "个"), "个 did not reach the user dictionary");
+    checkCharacterContexts(e, "个", "和");
+  }
+
+  private static void checkRepeatedCharacterChoice(RimeEngine e) throws Exception {
+    for (int i = 0; i < 4; ++i) {
+      e.nativeSetT9LeftContext(i == 0 ? "我和" : "个".repeat(i));
+      type(e, "43");
+      pick(e, "个", true, true);
+      require(e.nativeT9Memorize("个", ""), "could not save a selected single character");
+    }
+    require(hasLearnedText(e, "个"), "selected single character was not saved");
+    checkCharacterContexts(e, "个", "和");
+  }
+
+  private static void checkCharacterContexts(RimeEngine e, String word, String rival) {
+    for (String context : new String[] {"", "我和", "我与", "和平", "在我", "个个个", "一", "你", "共和"}) {
+      e.nativeSetT9LeftContext(context);
+      type(e, "43");
+      int wanted = rank(e, word), other = rank(e, rival);
+      System.out.println("SINGLE 43 with [" + context + "]: " + word + "=" + wanted + ", " + rival + "=" + other);
+      require(wanted > 0 && other > 0 && wanted < other, "repeated single-character choices lost to the context");
+    }
+    e.nativeSetT9LeftContext(null);
   }
 
   private static void checkHidden(RimeEngine e) {
