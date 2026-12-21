@@ -55,6 +55,7 @@ public final class T9LongSentenceProbe {
       checkLearnedPhrase(engine);
       require(hasLearnedText(engine, "油") && !hasLearnedText(engine, "我"), "manual and automatic characters were not distinguished");
       System.out.println("LEARN manual character 油 and phrase " + PHRASE + " after committing " + SENTENCE);
+      checkRareCharacterPreference(engine);
       checkLearningOrder(engine);
       checkRepeatedCharacterChoice(engine);
       checkCodeDeletion(engine);
@@ -139,6 +140,26 @@ public final class T9LongSentenceProbe {
     pickUntilAhead(e, "和", "个");
     pickUntilAhead(e, "个", "和");
     pickUntilAhead(e, "和", "个");
+  }
+
+  private static void checkRareCharacterPreference(RimeEngine e) throws Exception {
+    e.nativeSetT9LeftContext("我曾");
+    for (int i = 0; i < 2; ++i) {
+      type(e, "43");
+      pick(e, "鸽", true, true);
+      require(e.nativeT9Memorize("鸽", ""), "could not save 鸽");
+    }
+    require(hasLearnedText(e, "鸽"), "鸽 did not reach the user dictionary");
+    boolean promoted = true;
+    for (String context : new String[] {"我曾", "我", "共和", "缓", "来回", "是", ""}) {
+      e.nativeSetT9LeftContext(context);
+      type(e, "43");
+      int wanted = rank(e, "鸽"), rival = rank(e, "和");
+      System.out.println("RARE 43 with [" + context + "]: 鸽=" + wanted + ", 和=" + rival);
+      promoted &= wanted > 0 && rival > 0 && wanted < rival;
+    }
+    require(promoted, "two recorded choices of 鸽 did not put it ahead of unlearned 和");
+    e.nativeSetT9LeftContext(null);
   }
 
   private static void checkRepeatedCharacterChoice(RimeEngine e) throws Exception {
