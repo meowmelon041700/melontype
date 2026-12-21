@@ -1008,6 +1008,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
 
     /** 正在候选栏里的英文下一词（#101）；选词时据此认出是它，选了或换了内容就作废。只在主线程读写。 */
     private var englishNextWordList: List<String>? = null
+    private var englishT9NextWordOffer: EnglishT9PairHistory.Anchor? = null
+
+    internal fun hasCurrentEnglishT9NextWordContext(state: CandidateState): Boolean =
+        englishNextWordList === state.associationCandidates &&
+            englishT9NextWordOffer?.let { it == service.englishT9NextWordAnchor() } == true
 
     /**
      * #101 英文下一词（12-14 起默认开）：英文打完 [word] 后光标前是「词 + 空格」时，候选栏给出常跟在后面的词。
@@ -1029,16 +1034,22 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
      * 英文单词方案（12-14）：上屏后光标前是「词 + 空格」（开着选词后自动加空格，或上屏后自己按了空格）时出下一词，
      * 同直接上屏的英文。在主线程调。
      */
-    private fun requestWordsSchemeNextWords() {
+    private fun requestWordsSchemeNextWords(afterT9Choice: Boolean = false) {
         val ui = service.uiState.value
         if (!typesEnglishWords(ui.inputProfile, ui.isAsciiMode)) return
+        val anchor = service.englishT9NextWordAnchor()
+        if (anchor != null && (afterT9Choice || anchor.hasSpace)) {
+            requestEnglishNextWords(anchor.word, t9 = anchor)
+            return
+        }
         val before = runCatching {
             service.currentInputConnection?.getTextBeforeCursor(EnglishPreviousWord.SPAN, 0)?.toString()
         }.getOrNull() ?: return
         EnglishPreviousWord.before(before, "")?.let { requestEnglishNextWords(it) }
     }
 
-    private fun requestEnglishNextWords(word: String, pick: SelectedEnglishCompletion.Pick? = null) {
+    private fun requestEnglishNextWords(word: String, pick: SelectedEnglishCompletion.Pick? = null,
+        t9: EnglishT9PairHistory.Anchor? = null) {
         if (!canSuggestEnglishNextWord(afterPick = pick != null) || EnglishNextWords.key(word) == null) return
         val session = service.uiState.value.inputSessionId
         val personalized = service.canUseEnglishT9Pairs()
@@ -1055,12 +1066,19 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             withEditor {
                 val current = service.candidateState.value
                 if (service.uiState.value.inputSessionId != session || current.pendingEnglishText.isNotEmpty() ||
-                    current.isComposing || current.associationCandidates.isNotEmpty() || current.isShowingRecentClipboard) return@withEditor
+                    current.isComposing || current.isShowingRecentClipboard ||
+                    (current.associationCandidates.isNotEmpty() &&
+                        !(t9 != null && current.associationCandidates === englishNextWordList))) return@withEditor
                 if (pick != null && (!selectedEnglishCompletion.isCurrent(pick) || !canSuggestEnglishNextWord(afterPick = true))) return@withEditor
-                val before = runCatching { service.currentInputConnection?.getTextBeforeCursor(word.length + 1, 0)?.toString() }.getOrNull()
-                if (before != "$word ") return@withEditor
-                if (pick != null && !pick.matchesSpace(session, SelectedEnglishCompletion.caret(service.currentInputConnection), before)) return@withEditor
+                if (t9 != null) {
+                    if (t9 != service.englishT9NextWordAnchor() || !canSuggestEnglishNextWord()) return@withEditor
+                } else {
+                    val before = runCatching { service.currentInputConnection?.getTextBeforeCursor(word.length + 1, 0)?.toString() }.getOrNull()
+                    if (before != "$word ") return@withEditor
+                    if (pick != null && !pick.matchesSpace(session, SelectedEnglishCompletion.caret(service.currentInputConnection), before)) return@withEditor
+                }
                 englishNextWordList = words
+                englishT9NextWordOffer = t9
                 service.candidateState.value = current.copy(associationCandidates = words)
             }
         }
@@ -3308,7 +3326,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         val emailSuffix = EmailSuffixes.isSuggestionList(state.associationCandidates)
         // 英文下一词（#101）：和补全词一样跟「选词后自动加空格」。
         val nextWordPick = englishNextWordList != null && englishNextWordList == state.associationCandidates
+        val t9NextWord = englishT9NextWordOffer?.takeIf { englishNextWordList === state.associationCandidates }
+        if (t9NextWord != null && t9NextWord != service.englishT9NextWordAnchor()) return false
         englishNextWordList = null
+        englishT9NextWordOffer = null
         // 英文选词后自动加空格（默认关）：只跟在英文补全词后面，中文联想、邮箱后缀不加。
         val autoSpace = (state.pendingEnglishText.isNotEmpty() || nextWordPick) && !emailSuffix &&
             service.uiState.value.let { (it.isAsciiMode || it.inputProfile.typesLettersDirectly ||
@@ -3324,7 +3345,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             SelectedEnglishCompletion.caret(service.currentInputConnection) else null
         val accepted = commitAssociationSelection(state, index,
             commit = { text ->
-                service.commitTextAndPredict(if (nextWordPick && autoSpace) "$text " else text, isPaste = false,
+                val delivered = t9NextWord?.continuation(text, autoSpace)
+                    ?: if (nextWordPick && autoSpace) "$text " else text
+                service.commitTextAndPredict(delivered, isPaste = false,
                     allowPrediction = !state.isDeletionRecovery && !emailSuffix && !SettingsPreferences.isSingleAssociationMode(service),
                     chained = true).accepted
             },
@@ -3358,7 +3381,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         hardwareNavigation.clear()
         publishHardwareCandidateSelection()
         // 自动加了空格：光标前已是「词 + 空格」，直接出下一批（补全词也一样）。
-        if (autoSpace && picked != null && EnglishNextWords.key(picked) != null) requestEnglishNextWords(picked)
+        if (t9NextWord != null) requestWordsSchemeNextWords(afterT9Choice = true)
+        else if (autoSpace && picked != null && EnglishNextWords.key(picked) != null) requestEnglishNextWords(picked)
         return true
     }
 
@@ -3941,9 +3965,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 service.uiState.value.inputSessionId == edit.inputSessionId &&
                 !com.kingzcheung.xime.settings.IncognitoState.active)
                 service.rimeEngine.learnEditedPairs(pairs, edit.schema)
-            if (autoSpace && delivered.accepted) {
-                englishAutoSpace.arm(fullCommitText)
-                withEditor { requestWordsSchemeNextWords() }
+            if (delivered.accepted) {
+                val englishT9 = service.uiState.value.currentSchemaId == com.kingzcheung.xime.settings.InputModes.ENGLISH_T9
+                if (autoSpace) englishAutoSpace.arm(fullCommitText)
+                if (autoSpace || englishT9) withEditor { requestWordsSchemeNextWords(afterT9Choice = englishT9) }
             }
             // 英文九键选的词记下来，下次同样的键排第一（自定义版）。记原词，不记句首自动大写后的。
             if (delivered.accepted && isT9 && partialTexts.isEmpty() &&

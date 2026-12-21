@@ -5667,7 +5667,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val current = candidateState.value
         if (!current.isComposing && current.inputText.isEmpty() &&
             (predictionManager.hasPendingPrediction || current.associationCandidates.isNotEmpty())) {
-            val before = runCatching { currentInputConnection?.getTextBeforeCursor(maxOf(25, current.pendingEnglishText.length), 0)?.toString() }.getOrNull()
+            val keepsEnglishT9Offer = keyRouter.hasCurrentEnglishT9NextWordContext(current)
+            val before = if (keepsEnglishT9Offer) null else runCatching {
+                currentInputConnection?.getTextBeforeCursor(maxOf(25, current.pendingEnglishText.length), 0)?.toString()
+            }.getOrNull()
             // 光标前明明有字却读回空串：宿主读不了光标前文字，不当作文字变了（否则刚出的联想马上被清掉）。
             val unreadable = before != null && before.isEmpty() && newSelStart > 0
             val contextChanged = before != null && !unreadable && if (current.pendingEnglishText.isNotEmpty())
@@ -7640,22 +7643,27 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val englishT9PairHistory = EnglishT9PairHistory()
     private val englishT9PairWriter = Dispatchers.IO.limitedParallelism(1)
 
-    internal fun canUseEnglishT9Pairs(): Boolean {
+    private fun canTrackEnglishT9Context(): Boolean {
         val state = uiState.value
         return state.currentSchemaId == com.kingzcheung.xime.settings.InputModes.ENGLISH_T9 &&
             !state.isAsciiMode && !state.inputTarget.isInternal && !state.isVoiceMode &&
-            !isSecretEditor() && !editorInputPolicy.field.scoped &&
-            com.kingzcheung.xime.settings.T9EnglishSettings.learnPicks(this)
+            !isSecretEditor() && !editorInputPolicy.field.scoped
     }
+
+    internal fun canUseEnglishT9Pairs(): Boolean =
+        canTrackEnglishT9Context() && com.kingzcheung.xime.settings.T9EnglishSettings.learnPicks(this)
 
     private fun englishT9PairEditor(connection: TrackedInputConnection) =
         EnglishT9PairHistory.Editor(connection, uiState.value.inputSessionId, connection.memory.wordBoundaryRevision())
 
-    internal fun englishT9PairPreviousWord(): String? {
-        if (!canUseEnglishT9Pairs()) return null
+    internal fun englishT9NextWordAnchor(): EnglishT9PairHistory.Anchor? {
+        if (!canTrackEnglishT9Context() || com.kingzcheung.xime.settings.IncognitoState.active) return null
         val connection = currentInputConnection as? TrackedInputConnection ?: return null
-        return englishT9PairHistory.previous(englishT9PairEditor(connection))
+        return englishT9PairHistory.anchor(englishT9PairEditor(connection))
     }
+
+    internal fun englishT9PairPreviousWord(): String? =
+        if (canUseEnglishT9Pairs()) englishT9NextWordAnchor()?.takeIf { it.hasSpace }?.word else null
 
     /**
      * 静默上屏：与 [commitText] 相同的落盘路径（内部编辑器重定向、InputConnection、
@@ -7684,9 +7692,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         InputCommandOwner.requireOwner().requireCurrent(inputReadiness, uiState.value.inputSessionId)
         // 「我的短语」的换行在短语表里是 U+2028，上屏换回换行；粘贴的原文不动。
         val delivered = if (isPaste) text else com.kingzcheung.xime.settings.PhraseLineBreaks.typed(text)
-        val learnEnglishPairs = !isPaste && !isSensitive && caret == CommitCaret.NONE &&
-            !com.kingzcheung.xime.settings.IncognitoState.active && canUseEnglishT9Pairs()
-        if (!learnEnglishPairs) englishT9PairHistory.clear()
+        val trackEnglishT9 = !isPaste && !isSensitive && caret == CommitCaret.NONE &&
+            !com.kingzcheung.xime.settings.IncognitoState.active && canTrackEnglishT9Context()
+        if (!trackEnglishT9) englishT9PairHistory.clear()
         val target = uiState.value.inputTarget
         if (target.isInternal) {
             val editor = target.editText() ?: return TextCommitResult.NO_CONNECTION
@@ -7715,13 +7723,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (isSensitive || isSecretEditor()) return TextCommitResult.ACCEPTED_HOST
         pluginEvents.onTextCommitted(delivered, isPaste)
         typingStatsSource().let { source ->
-            if (learnEnglishPairs && connection is TrackedInputConnection &&
+            if (trackEnglishT9 && connection is TrackedInputConnection &&
                 source != com.kingzcheung.xime.stats.TypingStatsData.Source.HANDWRITING) {
                 val pairs = englishT9PairHistory.accept(englishT9PairEditor(connection), delivered)
-                if (pairs.isNotEmpty()) serviceScope.launch(englishT9PairWriter) {
+                if (pairs.isNotEmpty() && canUseEnglishT9Pairs()) serviceScope.launch(englishT9PairWriter) {
                     if (!com.kingzcheung.xime.settings.IncognitoState.active) EnglishT9Pairs.record(this@XimeInputMethodService, pairs)
                 }
-            } else if (learnEnglishPairs) englishT9PairHistory.clear()
+            } else if (trackEnglishT9) englishT9PairHistory.clear()
             com.kingzcheung.xime.stats.TypingStats.onCommit(delivered, isPaste, source, softKeyboard = !hasHardwareKeyboard,
                 combo = typingStatsCombo(source, !hasHardwareKeyboard))
             if (!isPaste) noteTypoCommit(text, source)

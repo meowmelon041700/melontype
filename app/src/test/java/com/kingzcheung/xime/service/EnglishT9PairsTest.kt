@@ -12,8 +12,14 @@ class EnglishT9PairsTest {
     @Test fun separateWordAndSpaceCommitsCountThePairOnce() {
         val history = EnglishT9PairHistory()
         assertEquals(emptyList<String>(), history.accept(editor, "Good"))
+        val unspaced = history.anchor(editor)!!
+        assertEquals("Good", unspaced.word)
+        assertEquals(" morning", unspaced.continuation("morning", autoSpace = false))
+        assertEquals(" morning ", unspaced.continuation("morning", autoSpace = true))
         assertEquals(emptyList<String>(), history.accept(editor, " "))
-        assertEquals("Good", history.previous(editor))
+        val spaced = history.anchor(editor)!!
+        assertEquals("morning", spaced.continuation("morning", autoSpace = false))
+        assertNull(history.anchor(editor.copy(boundary = 1)))
         assertEquals(listOf("good morning"), history.accept(editor, "morning "))
         assertEquals(emptyList<String>(), history.accept(editor, " "))
         assertEquals(listOf("morning everyone"), history.accept(editor, "everyone"))
@@ -22,7 +28,7 @@ class EnglishT9PairsTest {
     @Test fun punctuationEditorChangesAndForgettingTheChainBreakAdjacency() {
         val history = EnglishT9PairHistory()
         assertEquals(emptyList<String>(), history.accept(editor, "one. "))
-        assertNull(history.previous(editor))
+        assertNull(history.anchor(editor))
         assertEquals(emptyList<String>(), history.accept(editor, "two "))
         assertEquals(emptyList<String>(), history.accept(editor.copy(session = 2), "three "))
         assertEquals(emptyList<String>(), history.accept(editor.copy(session = 2, boundary = 1), "four "))

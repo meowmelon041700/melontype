@@ -8,21 +8,30 @@ import com.kingzcheung.xime.settings.CellDictionaryEnglish
 /** Holds only text successfully entered by this keyboard in the current editor. */
 internal class EnglishT9PairHistory {
     data class Editor(val connection: Any, val session: Long, val boundary: Long)
+    data class Anchor(val editor: Editor, val revision: Long, val word: String, val hasSpace: Boolean) {
+        fun continuation(next: String, autoSpace: Boolean): String =
+            (if (hasSpace) "" else " ") + next + (if (autoSpace) " " else "")
+    }
 
     private var editor: Editor? = null
     private var tail = ""
+    private var revision = 0L
 
     fun clear() {
         editor = null
         tail = ""
+        revision++
     }
 
-    fun previous(owner: Editor): String? =
-        if (editor == owner) EnglishPreviousWord.before(tail, "") else null
+    fun anchor(owner: Editor): Anchor? {
+        if (editor != owner || tail.isEmpty()) return null
+        return Anchor(owner, revision, tail.trimEnd(' '), tail.endsWith(' '))
+    }
 
     fun accept(owner: Editor, text: String): List<String> {
         if (editor != owner) tail = ""
         editor = owner
+        revision++
         val start = tail.length
         val typed = tail + text
         val pairs = mutableListOf<String>()
