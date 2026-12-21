@@ -1332,16 +1332,17 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
   // 是不) is not what the user is choosing now. A pick just made gets nearly κ, an old one next to nothing; with
   // nothing picked lately nothing changes. It reorders the finished lines only: no lookup, the beam is untouched.
   const T9Line* displaced_line = nullptr;
+  // librime's user dictionary: p = m + (0.5 - m)·dee/kM for dee < 20, m = commits/T·(1 - e^(-T/10000))^10 at
+  // tick T, 1/kM = 1 - e^(-0.005). One recent pick contributes about 0.5/kM, fading over 200 commits.
+  const double kNewPick = 0.5 * (1 - std::exp(-0.005));
+  const double present = user_dict ? static_cast<double>(user_dict->tick()) + 1 : 0;
+  auto recent = [&](const an<DictEntry>& entry) {
+    const double p = std::min(1.0, std::exp(entry->evidence > 0 ? entry->user_weight : entry->weight));
+    const double m = present > 0 ? entry->commit_count / present * std::pow(1 - std::exp(-present / 10000), 10) : 0;
+    return m < 0.5 ? 0.5 * std::max(0.0, p - m) / (0.5 - m) : 0.0;
+  };
   if (o.t9_ngram_user_input_weight_ > 0 && o.t9_ngram_user_input_weight_ < 1 && learned_whole.count(total)) {
-    // librime's user dictionary: p = m + (0.5 - m)·dee/kM for dee < 20, m = commits/T·(1 - e^(-T/10000))^10 at
-    // tick T, 1/kM = 1 - e^(-0.005). The recent part 0.5·dee/kM; one pick 300 commits ago has dee = e^(-1.5).
-    const double kOldPick = 0.5 * std::exp(-300.0 / 200) * (1 - std::exp(-0.005));
-    const double present = user_dict ? static_cast<double>(user_dict->tick()) + 1 : 0;
-    auto recent = [&](const an<DictEntry>& entry) {
-      const double p = std::min(1.0, std::exp(entry->evidence > 0 ? entry->user_weight : entry->weight));
-      const double m = present > 0 ? entry->commit_count / present * std::pow(1 - std::exp(-present / 10000), 10) : 0;
-      return m < 0.5 ? 0.5 * std::max(0.0, p - m) / (0.5 - m) : 0.0;
-    };
+    const double kOldPick = kNewPick * std::exp(-300.0 / 200);
     const auto& learned = learned_whole.at(static_cast<int>(total));
     auto log_add = [](double a, double b) {
       if (!std::isfinite(a)) return b;
@@ -1516,6 +1517,47 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
         ranked.first += o.t9_particle_eos_weight_ *
             o.t9_ngram_->LogProb3(ranked.second->lm_prev, ranked.second->lm_id, o.t9_ngram_->Eos());
       std::stable_sort(final.begin(), final.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    }
+  }
+  // When the whole numeric input spells one character, a recent repeated choice should decide between
+  // characters even when old picks or the editor's left context favor another reading.
+  // Exchange only the exact character slots. Leave phrases, completions and corrections in place.
+  const auto learned_at_end = learned_whole.find(static_cast<int>(total));
+  const auto start_edges = syllables.edges.find(0);
+  if (evidence_of_keys && q.start == 0 && total == input.size() && total <= 6 && is_numeric_input(input) &&
+      final.size() > 1 && learned_at_end != learned_whole.end() && start_edges != syllables.edges.end()) {
+    const auto end_edge = start_edges->second.find(total);
+    if (end_edge != start_edges->second.end()) {
+      vector<size_t> slots;
+      vector<std::pair<double, an<T9Line>>> characters;
+      bool has_repeated_choice = false;
+      for (size_t i = 0; i < final.size(); ++i) {
+        const auto& line = final[i].second;
+        if (line->corrected || line->code.size() != 1 ||
+            utf8::distance(line->text.begin(), line->text.end()) != 1) continue;
+        const auto spelling = end_edge->second.find(line->code.front());
+        if (spelling == end_edge->second.end() || spelling->second.type != kNormalSpelling ||
+            spelling->second.is_correction) continue;
+        double picks = 0;
+        for (const auto& entry : learned_at_end->second) {
+          if (entry->text == line->text && entry->code == line->code && !entry->IsPredictiveMatch())
+            picks = std::max(picks, recent(entry));
+        }
+        // Two fresh choices decay slightly by the next lookup. Use the normal order
+        // for occasional choices and ties.
+        if (picks < 1.9 * kNewPick) picks = 0;
+        has_repeated_choice |= picks > 0;
+        slots.push_back(i);
+        characters.emplace_back(picks, line);
+      }
+      if (has_repeated_choice && characters.size() > 1) {
+        const auto* previous_first = final.front().second.get();
+        std::stable_sort(characters.begin(), characters.end(),
+                         [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (size_t i = 0; i < slots.size(); ++i)
+          final[slots[i]].second = characters[i].second;
+        if (final.front().second.get() != previous_first) displaced_line = previous_first;
+      }
     }
   }
   if (correction_quota) {
