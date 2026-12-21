@@ -1041,13 +1041,14 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     private fun requestEnglishNextWords(word: String, pick: SelectedEnglishCompletion.Pick? = null) {
         if (!canSuggestEnglishNextWord(afterPick = pick != null) || EnglishNextWords.key(word) == null) return
         val session = service.uiState.value.inputSessionId
+        val personalized = service.canUseEnglishT9Pairs()
         if (pick != null && pick.session != session) return
         val context = runCatching { captureInputContext() }.getOrNull() ?: return
         service.serviceScope.launch(context) {
             val words = withContext(Dispatchers.IO) {
                 runCatching {
                     if (pick?.isShortcut { code -> EnglishPhrases.matching(code, EnglishPhrases.phrases(service)) } == true) emptyList()
-                    else EnglishNextWords.predict(service, word)
+                    else EnglishNextWords.predict(service, word, personalized)
                 }.getOrDefault(emptyList())
             }
             if (words.isEmpty()) return@launch

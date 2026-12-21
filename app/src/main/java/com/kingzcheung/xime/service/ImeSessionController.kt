@@ -124,6 +124,16 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
 
     private var wordsFixJob: kotlinx.coroutines.Job? = null
 
+    private fun rankEnglishT9Pairs(input: String, state: CandidateState): CandidateState {
+        if (state.hasPrevPage || state.candidates.size < 2) return state
+        val previous = service.englishT9PairPreviousWord() ?: return state
+        val order = EnglishT9Pairs.order(input, previous, state.candidates, state.candidateActions) ?: return state
+        val rows = EnglishWordsCandidates.apply(
+            state.candidates, state.candidateComments, state.candidateActions, order, emptyList()
+        ) ?: return state
+        return state.copy(candidates = rows.texts, candidateComments = rows.comments, candidateActions = rows.actions)
+    }
+
     /**
      * 英文单词方案（Rime cyime_english）：补全按前一个词排、打的不是词时首选后面给改正词，规矩见 [EnglishWordsCandidates]，
      * 纠错和前后词表与直接上屏的英文同一份（AssociationService）。在后台算，算完候选栏还是这一帧才换。
@@ -316,7 +326,7 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             hasPrevPage = hasPrevPage,
             // 候选词变换映射（全键盘 pluginActions / T9 平行 actions；防御空）
             candidateActions = if (isT9Schema) t9CandidateActions else pluginActions
-        )
+        ).let { rankEnglishT9Pairs(inputText, it) }
         if (isAsciiMode != service.uiState.value.isAsciiMode) {
             FileLogger.i(XimeInputMethodService.TAG, "applyComposition: ascii ${service.uiState.value.isAsciiMode}->$isAsciiMode")
         }
@@ -474,7 +484,7 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             hasPrevPage = result.hasPrevPage,
             // 候选词变换映射（T9 不接入变换，防御清空；ascii 时调用方不产生 actions）
             candidateActions = if (isT9Schema) emptyList() else pluginActions
-        )
+        ).let { rankEnglishT9Pairs(result.inputText, it) }
         service.uiState.value = service.uiState.value.copy(isAsciiMode = isAsciiMode)
         scheduleWordsFixes(result.inputText, isAsciiMode, result.hasPrevPage)
         // 展开态时刷新跨页全量候选并重置页码（编码已变化）

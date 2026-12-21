@@ -87,18 +87,26 @@ internal object DirectWordLearning {
         if (text == null) WordPickCounts() else WordPickCounts.decode(text)
     }
 
-    fun record(context: Context, language: String, word: String) {
+    fun cachedCounts(language: String): WordPickCounts? = loaded[language]
+
+    fun record(context: Context, language: String, word: String) = recordAll(context, language, listOf(word))
+
+    fun recordAll(context: Context, language: String, words: List<String>) {
         val counts = counts(context, language)
-        counts.record(word)
-        runCatching {
-            prefs(context).edit().putString(PREFIX + language, counts.encode()).apply()
+        synchronized(counts) {
+            words.forEach(counts::record)
+            runCatching {
+                prefs(context).edit().putString(PREFIX + language, counts.encode()).apply()
+            }
         }
     }
 
     /** 忘掉一个词（长按候选「忘记」）。 */
     fun forget(context: Context, language: String, word: String) {
         val counts = counts(context, language)
-        counts.remove(word)
-        runCatching { prefs(context).edit().putString(PREFIX + language, counts.encode()).apply() }
+        synchronized(counts) {
+            counts.remove(word)
+            runCatching { prefs(context).edit().putString(PREFIX + language, counts.encode()).apply() }
+        }
     }
 }

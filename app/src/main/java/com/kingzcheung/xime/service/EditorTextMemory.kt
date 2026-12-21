@@ -30,6 +30,9 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
     private var disabled = false
     /** 后台读期间若上屏、移光标或换输入框，旧结果不得写回。 */
     private var revision = 0L
+    private var wordBoundary = 0L
+
+    @Synchronized fun wordBoundaryRevision(): Long = wordBoundary
 
     @Synchronized fun prefetchRevision(): Long? =
         revision.takeIf { !disabled && !composing && currentCaret() >= 0 }
@@ -69,7 +72,8 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
     @Synchronized fun committed(inserted: CharSequence?, newCursorPosition: Int, accepted: Boolean) {
         val replacedComposition = composing
         composing = false
-        if (!accepted || inserted == null || newCursorPosition != 1 || replacedComposition) { edited(); return }
+        if (!accepted || inserted == null || newCursorPosition != 1) { edited(); return }
+        if (replacedComposition) { clearCache(); return }
         if (disabled || inserted.isEmpty()) return
         val at = currentCaret()
         if (at < 0) return
@@ -87,23 +91,28 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
     /** setComposingText 已交给宿主：写了编码就不再记；清空不存在的组合区什么都没改。 */
     @Synchronized fun composingSet(composingText: CharSequence?, accepted: Boolean) {
         if (!accepted) { edited(); return }
-        if (!composingText.isNullOrEmpty()) { composing = true; edited(); return }
-        if (composing) { composing = false; edited() }
+        if (!composingText.isNullOrEmpty()) { composing = true; clearCache(); return }
+        if (composing) { composing = false; clearCache() }
     }
 
     /** finishComposingText：组合区里的编码变成正文，位置不再可知；没有组合区时什么都没改。 */
     @Synchronized fun composingFinished() {
-        if (composing) { composing = false; edited() }
+        if (composing) { composing = false; clearCache() }
     }
 
     /** setComposingRegion：把已有文字标成组合区。 */
     @Synchronized fun composingRegion(start: Int, end: Int) {
         composing = start != end
-        edited()
+        clearCache()
     }
 
     /** 不是 commitText(…, 1) 的任何编辑：丢掉文字，光标位置也不再猜，等宿主下一次报来。 */
     @Synchronized fun edited() {
+        wordBoundary++
+        clearCache()
+    }
+
+    private fun clearCache() {
         revision++
         text = null
         beforeCommit = null
@@ -126,9 +135,10 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
                 if (carets.size == 1) beforeCommit = null
                 return
             }
-            edited()
+            if (hasComposition) clearCache() else edited()
         }
         val reported = if (collapsed) selStart else UNKNOWN
+        if (!hasComposition && caret >= 0 && reported != caret) wordBoundary++
         if (reported != caret) revision++
         caret = reported
     }
