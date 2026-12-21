@@ -27,11 +27,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/t9-host
           key: melon-35-long-t9-host-v1
-          restore-keys: melon-32-long-t9-host-v1
       - name: Replay learning and code-specific removal
         shell: bash
         run: |
-          curl --fail --location --retry 3 --silent --show-error -o "$RUNNER_TEMP/baseline.apk" https://github.com/meowmelon041700/melontype/releases/download/melon-34/CyIME-Melon-34-arm64-v8a.apk
+          curl --fail --location --retry 3 --silent --show-error -o "$RUNNER_TEMP/baseline.apk" https://github.com/meowmelon041700/melontype/releases/download/melon-35/CyIME-Melon-35-arm64-v8a.apk
           python .github/t9-long-sentence-resources.py "$RUNNER_TEMP/baseline.apk" "$RUNNER_TEMP/ime-user"
           cp app/src/main/assets/rime_chinese/t9_pinyin.schema.yaml "$RUNNER_TEMP/ime-user/t9_pinyin.schema.yaml"
           python tools/ime_lab/host_replay/build_host.py --repo . --cache "$RUNNER_TEMP/t9-host" > "$RUNNER_TEMP/host.json"
