@@ -200,6 +200,7 @@ public final class T9LongSentenceProbe {
   }
 
   private static void checkPickedEnglishWord(RimeEngine e, boolean learn) {
+    e.nativeSetOption("cyime_mixed_input", true);
     if (learn) {
       type(e, "436464");
       pick(e, "gemini", true, true);
@@ -209,6 +210,7 @@ public final class T9LongSentenceProbe {
     int position = rank(e, "gemini");
     System.out.println("PICKED 436464: gemini=" + position);
     require(position == 1, "an exact selected English word should precede unpicked words in Chinese T9");
+    e.nativeSetOption("cyime_mixed_input", false);
   }
 
   private static void checkCharacterContexts(RimeEngine e, String word, String rival) {
