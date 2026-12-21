@@ -288,6 +288,7 @@ struct T9Path {
   double coverage;
   bool displaced = false;
   bool kv_eligible = false;
+  bool picked = false;
 };
 struct T9JointFrame {
   EdgeMap edges;
@@ -347,6 +348,7 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
   if (!total) return false;
   T9_WORK_COUNT(joint_decodes);
   const auto& input = q.input;
+  const bool prioritize_picks = q.start == 0 && total == input.size() && is_numeric_input(input);
   // Learned words weigh as the dictionary's word with their picks added (learned_evidence.h).
   const bool evidence = o.t9_learned_evidence_prior_ > 0 && user_dict && user_dict->evidence_prior() > 0;
   // Nine keys with evidence: a pick of a word that reads all the keys counts among everything the keys were decoded
@@ -425,8 +427,9 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
       }
     }
     std::sort(order.begin(), order.end(), [&](const auto& a, const auto& b) {
-      if (a.second != b.second) return a.second > b.second;
       const auto& x = paths[a.first]; const auto& y = paths[b.first];
+      if (x.picked != y.picked) return x.picked;
+      if (a.second != b.second) return a.second > b.second;
       if (x.prior != y.prior) return x.prior > y.prior;
       if (x.sentence.text() != y.sentence.text()) return x.sentence.text() < y.sentence.text();
       return x.sentence.code() < y.sentence.code();
@@ -437,7 +440,8 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
     // corpus frequency is that many ln units above the vowel's (only 的 for 3: 你 for 6 and 不 for 2 are
     // within 20 times of 哦 and 啊); the vowel sentence is shown right behind it.
     size_t demoted = order.size();
-    if (single_t9_key && o.t9_ngram_ && o.t9_single_key_initial_margin_ > 0 && order.size() > 1) {
+    if (single_t9_key && o.t9_ngram_ && o.t9_single_key_initial_margin_ > 0 &&
+        order.size() > 1 && !paths[order.front().first].picked) {
       auto lone = [&](const T9Path& path, bool* initial) {
         const auto& parts = path.sentence.components();
         if (parts.size() != 1) return -std::numeric_limits<double>::infinity();
@@ -478,6 +482,7 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
     };
     set<string> stems;
     bool particle_alternative = false;
+    size_t ordinary_shown = 0;
     // Only where a particle is among the first three sentences (as for the particle end weight below).
     const bool particle_near = std::any_of(order.begin(), order.begin() + std::min<size_t>(order.size(), 3),
         [&](const auto& item) { return !particle_stem(paths[item.first].sentence).empty(); });
@@ -492,9 +497,9 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
       // shown: the best one ending in a particle after other words than those shown (济南吗, then 礼貌吗;
       // 我们那, then 我们吗). Behind the particle those words fell below every shorter word, so such a
       // sentence could not be typed although its words alone come second.
-      if (kept_vowel) {
+      if (kept_vowel || path.picked) {
         extra = true;
-      } else if (o.t9_display_sentences_ && sentences->size() >= o.t9_display_sentences_) {
+      } else if (o.t9_display_sentences_ && ordinary_shown >= o.t9_display_sentences_) {
         if (particle_alternative || !particle_near || o.t9_particle_alternative_margin_ <= 0) break;
         // Not far behind the first sentence (t9/particle_alternative_margin, ln units): 2026-11-02 host sweep,
         // 541 of the 546 wanted sentences (礼貌吗) were within 4 of it, and most odd ones (我门吗) beyond.
@@ -505,7 +510,7 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
       }
       // Further whole-input sentences only from t9/more_sentences_min_keys keys on: on short input they
       // are weak alternatives that push dictionary words (的, 觉得) out of the first four places.
-      if (!sentences->empty() && total < o.t9_more_sentences_min_keys_ && !extra) break;
+      if (ordinary_shown && total < o.t9_more_sentences_min_keys_ && !extra) break;
 #ifndef T9_ALGO_ONLY_BUILD
       if (suppressed && suppressed->Contains("t9_pinyin", path.sentence.text())) continue;
 #endif
@@ -520,7 +525,8 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
       sentence->set_weight(item.second);
       sentence->set_quality(path.coverage + 0.1 * (0.5 + std::atan(item.second / 10.0) / 3.141592653589793) + q.translator->initial_quality());
       sentences->push_back(std::move(sentence));
-      if (extra && !kept_vowel) particle_alternative = true;
+      if (!path.picked) ++ordinary_shown;
+      if (extra && !kept_vowel && !path.picked) particle_alternative = true;
     }
   };
   const string cache_key = q.input + "#" + std::to_string(q.start) +
@@ -661,11 +667,13 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
   UserDictionary::Batch user_batch(user_dict);
   for (const auto start : starts) {
     map<int, DictEntryList> user;
+    an<UserDictEntryCollector> user_entries;
     user_reach[start] = start;
     if (user_dict) {
       T9LookupScope scope(&user_reach); T9OriginScope origin(start);
       // The first start keeps every end: learned_whole below reads the user's words of all of them.
-      T9Collect(user, user_dict->Lookup(syllables, start, 0), o.t9_source_budget_,
+      user_entries = user_dict->Lookup(syllables, start, 0);
+      T9Collect(user, user_entries, o.t9_source_budget_,
                 [&](int end) { return start == 0 || carried(static_cast<int>(start), end) == 0; });
     }
     // Keep what the user committed from the first key on: the merge below may keep the system entry of a
@@ -674,6 +682,19 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
       for (const auto& end : user)
         for (const auto& entry : end.second)
           if (entry && entry->commit_count > 0) learned_whole[end.first].push_back(entry);
+    if (start == 0 && prioritize_picks && user_entries && o.t9_ngram_user_input_weight_ > 0) {
+      // The beam limits ordinary lookups. Keep the remaining positive user
+      // records for the complete code without scanning system candidates.
+      const auto full = user_entries->find(total);
+      if (full != user_entries->end()) {
+        auto& entries = full->second;
+        while (!entries.exhausted()) {
+          if (auto entry = entries.Peek(); entry && entry->commit_count > 0)
+            learned_whole[total].push_back(entry);
+          entries.Next();
+        }
+      }
+    }
     // Compare *dictionary* weights before the merge replaces one of the two
     // copies with the user's recency weight. Never rewrite the user record.
     // Only a complete numeric input is ambiguous here, not a locked spelling,
@@ -1616,6 +1637,17 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
     }
   }
   vector<T9Path> paths;
+  // Reuse the learned entries from the current lookup. Only a confirmed candidate
+  // whose reading spells the entire code is eligible, including after a restart.
+  std::map<std::pair<string, Code>, an<DictEntry>> picked;
+  if (prioritize_picks && learned_at_end != learned_whole.end()) {
+    for (const auto& entry : learned_at_end->second) {
+      if (entry->commit_count <= 0 || entry->IsPredictiveMatch()) continue;
+      Phrase probe(q.translator->language(), "user_phrase", 0, total, entry);
+      if (q.syllabifier->SpeltInFull(&probe))
+        picked.emplace(std::make_pair(entry->text, entry->code), entry);
+    }
+  }
   double coverage = 0;
   for (const auto& ranked : final)
     coverage = std::max(coverage, std::min(1.0, ranked.second->matched_length / total));
@@ -1624,8 +1656,15 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
     vector<an<T9Line>> components;
     for (auto cursor = line; cursor && cursor->entry; cursor = cursor->previous)
       components.push_back(cursor);
-    for (auto it = components.rbegin(); it != components.rend(); ++it)
-      sentence->Extend(*(*it)->entry, (*it)->end, (*it)->score);
+    const auto learned = picked.find({line->text, line->code});
+    const bool user_pick = learned != picked.end();
+    if (user_pick) {
+      sentence->Extend(*learned->second, total, rank);
+      picked.erase(learned);
+    } else {
+      for (auto it = components.rbegin(); it != components.rend(); ++it)
+        sentence->Extend(*(*it)->entry, (*it)->end, (*it)->score);
+    }
     sentence->set_weight(rank);
     // All hypotheses in this translation share a match-coverage baseline,
     // preserving monotonic scores. Exact English can outrank an all-abbreviated
@@ -1643,8 +1682,18 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
         !std::any_of(components.begin(), components.end(), [&](const auto& part) {
           return (!evidence && part->entry->commit_count > 0) || part->entry->IsPredictiveMatch();
         });
-    paths.push_back({*sentence, line->prior, coverage, line.get() == displaced_line, kv_eligible});
+    paths.push_back({*sentence, line->prior, coverage, line.get() == displaced_line, kv_eligible, user_pick});
     if (paths.size() >= effective_result_budget) break;
+  }
+  // Some exact picks do not survive the sentence beam. Emit their existing
+  // dictionary entries directly, without widening the beam on every keystroke.
+  const double fallback_rank = final.empty() ? 0.0 : final.back().first - 1.0;
+  for (const auto& pick : picked) {
+    const auto& entry = pick.second;
+    Sentence sentence(q.translator->language());
+    sentence.Extend(*entry, total, entry->weight);
+    sentence.set_weight(fallback_rank + std::min(0.0, entry->weight));
+    paths.push_back({std::move(sentence), -1, 1.0, false, false, true});
   }
   restore(paths);
   if (cache) {

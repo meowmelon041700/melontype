@@ -313,6 +313,7 @@ struct PhraseContext {
   bool auto_aux = false;
   // A reading is chosen on the left rail (pinyin_selection::HasActiveSelection): words with Latin letters are dropped.
   bool reading_chosen = false;
+  bool t9_picks_first = false;
 };
 
 // 14 keys (2026-12-08, 「14 键本身就有这种重码，所以尽可能用权重去修」): a key covers two letters, so the keys typed
@@ -952,6 +953,20 @@ class PolicyTranslation : public Translation {
     }
     K14EnglishNotFirst();
     if (particles) particles->Promote(input, particle_start, head_, hidden, seen_);
+    if (context.t9_picks_first) {
+      // Also cover learned table entries (English or mixed text in Chinese T9).
+      // Preserve native ranking within the picked group and within the remaining candidates.
+      std::stable_partition(head_.begin(), head_.end(), [this](const auto& item) {
+        if (item->start() != 0 || item->end() != end_) return false;
+        const auto phrase = As<Phrase>(Candidate::GetGenuineCandidate(item));
+        if (!phrase) return false;
+        const auto sentence = As<Sentence>(phrase);
+        if (sentence && sentence->components().size() != 1) return false;
+        const auto& entry = sentence ? sentence->components().front() : phrase->entry();
+        return entry.commit_count > 0 && !entry.IsPredictiveMatch() &&
+               (phrase->type() == "user_table" || phrase->spelt_in_full());
+      });
+    }
     Advance();
   }
   bool Next() override { current_.reset(); Advance(); return !exhausted(); }
@@ -1363,6 +1378,7 @@ class CandidatePolicy : public Filter {
     context.explicit_aux = explicit_aux;
     context.auto_aux = auto_aux;
     context.reading_chosen = cyime::pinyin_selection::HasActiveSelection(*engine_->context(), engine_->schema());
+    context.t9_picks_first = whole && numeric && engine_->schema()->schema_id() == "t9_pinyin";
     return New<PolicyTranslation>(source, input, numeric, omission,
                                   edits, idle && numeric ? pending_digit_edit : nullptr,
                                   whole || tail ? &particles_ : nullptr, tail ? comp.back().start : 0, short_letters,
