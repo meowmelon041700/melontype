@@ -26,7 +26,8 @@ jobs:
         id: host-cache
         with:
           path: ${{ runner.temp }}/t9-host
-          key: melon-35-long-t9-host-v1
+          key: melon-36-single-t9-host-v1
+          restore-keys: melon-35-long-t9-host-v1
       - name: Replay learning and code-specific removal
         shell: bash
         run: |
@@ -43,7 +44,7 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/t9-host
-          key: melon-35-long-t9-host-v1
+          key: melon-36-single-t9-host-v1
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

@@ -1518,6 +1518,47 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
       std::stable_sort(final.begin(), final.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     }
   }
+  // When the whole numeric input spells one character, repeated choices should decide between
+  // characters even when the sentence model prefers another reading in the editor's left context.
+  // Exchange only the exact character slots. Leave phrases, completions and corrections in place.
+  const auto learned_at_end = learned_whole.find(static_cast<int>(total));
+  const auto start_edges = syllables.edges.find(0);
+  if (evidence_of_keys && q.start == 0 && total == input.size() && total <= 6 && is_numeric_input(input) &&
+      final.size() > 1 && learned_at_end != learned_whole.end() && start_edges != syllables.edges.end()) {
+    const auto end_edge = start_edges->second.find(total);
+    if (end_edge != start_edges->second.end()) {
+      vector<size_t> slots;
+      vector<std::pair<double, an<T9Line>>> characters;
+      bool has_repeated_choice = false;
+      for (size_t i = 0; i < final.size(); ++i) {
+        const auto& line = final[i].second;
+        if (line->corrected || line->code.size() != 1 ||
+            utf8::distance(line->text.begin(), line->text.end()) != 1) continue;
+        const auto spelling = end_edge->second.find(line->code.front());
+        if (spelling == end_edge->second.end() || spelling->second.type != kNormalSpelling ||
+            spelling->second.is_correction) continue;
+        double picks = 0;
+        for (const auto& entry : learned_at_end->second) {
+          if (entry->text == line->text && entry->code == line->code && !entry->IsPredictiveMatch())
+            picks = std::max(picks, entry->evidence);
+        }
+        // LongEvidence decays slightly even during the next commit. Keep one-off choices
+        // in the regular model order until there is evidence of a repeated preference.
+        if (picks < 1.99) picks = 0;
+        has_repeated_choice |= picks > 0;
+        slots.push_back(i);
+        characters.emplace_back(picks, line);
+      }
+      if (has_repeated_choice && characters.size() > 1) {
+        const auto* previous_first = final.front().second.get();
+        std::stable_sort(characters.begin(), characters.end(),
+                         [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (size_t i = 0; i < slots.size(); ++i)
+          final[slots[i]].second = characters[i].second;
+        if (final.front().second.get() != previous_first) displaced_line = previous_first;
+      }
+    }
+  }
   if (correction_quota) {
     vector<std::pair<double, an<T9Line>>> kept;
     size_t typed = 0, slips = 0;
