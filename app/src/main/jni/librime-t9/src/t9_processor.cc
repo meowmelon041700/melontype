@@ -278,9 +278,11 @@ ProcessResult T9Processor::HandleSeparatorKey() {
     input_buffer_.separator_positions.push_back(new_pos);
     undo_model_.SeparatorPressed(new_pos);  // 段模型双写（kSeparator op，回退按位置删除）
     // 锁定左侧面板为第一个分隔符前的数字段，后续按键不刷新左侧候选区
-    separator_consumed_digits_ = input_buffer_.digit_sequence.substr(
-        0, input_buffer_.separator_position());
-    left_column_locked_ = true;
+    if (left_panel_mode_ != t9_panel_state::LeftPanelMode::kLetters) {
+        separator_consumed_digits_ = input_buffer_.digit_sequence.substr(
+            0, input_buffer_.separator_position());
+        left_column_locked_ = true;
+    }
     // 通过 SendToRime 同步到 RIME 引擎，ToRimeInputString 会在所有 separator_positions 插入分隔符
     SendToRime();
 
@@ -426,7 +428,8 @@ void T9Processor::HandleLeftSelectChoice(const SyllableOption& option) {
     }
 
     left_column_locked_ = false;
-    input_buffer_.separator_positions.clear();  // 左选后清除分隔符
+    if (left_panel_mode_ != t9_panel_state::LeftPanelMode::kLetters)
+        input_buffer_.separator_positions.clear();  // 中文分词符左选后消耗；英文撇号继续参与拼写
     last_rime_input_.clear();
     SendToRime();
     T9LOG("HandleLeftSelectChoice: '%s'(%d), buf='%s'",
@@ -472,7 +475,8 @@ void T9Processor::HandleSelectionReplacementChoice(const SyllableOption& option)
     if (!remaining.empty()) {
         last_choice_consumed_digits_ = new_consumed;
     }
-    input_buffer_.separator_positions.clear();  // 替换选择后清除分隔符
+    if (left_panel_mode_ != t9_panel_state::LeftPanelMode::kLetters)
+        input_buffer_.separator_positions.clear();
     last_rime_input_.clear();
     SendToRime();
     T9LOG("HandleSelectionReplacement: '%s'(%d), buf='%s'",
@@ -1457,8 +1461,14 @@ void T9Processor::SendToRime() {
     // 直接使用最原始的 digit_sequence。这是用户输入过程中最高频的路径。
     // 修复（2026-08-06）：分隔符越界位置钳制到末尾（与 ToBuffer 一致），
     // 消除"分隔符存在但越界 → 退化发送无分隔符序列"的边界分支。
-    if (input_buffer_.selections.empty() && input_buffer_.consumed_count == 0) {
+    const bool english_apostrophe = left_panel_mode_ == t9_panel_state::LeftPanelMode::kLetters &&
+        !input_buffer_.separator_positions.empty();
+    if (english_apostrophe || (input_buffer_.selections.empty() && input_buffer_.consumed_count == 0)) {
         std::string raw_input = input_buffer_.digit_sequence;
+        if (english_apostrophe) {
+            // 英文左选每次定一个字母，替换数字不改变撇号的位置。
+            raw_input.replace(0, input_buffer_.consumed_count, input_buffer_.selected_pinyin());
+        }
         if (!input_buffer_.separator_positions.empty()) {
             int len = static_cast<int>(raw_input.size());
             // 从后往前插入，避免位置偏移

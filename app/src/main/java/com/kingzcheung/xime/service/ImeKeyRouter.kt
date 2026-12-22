@@ -1199,12 +1199,12 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
      * 紧跟自动空格的键：空格不再多打，句末标点放到空格前面，右括号去掉空格；返回 true 表示这个键已处理完。
      * 其他键、或光标前已不是刚上屏的“词+空格”时返回 false，键照常处理、空格保留。
      */
-    internal suspend fun consumeEnglishAutoSpace(key: String): Boolean {
+    internal suspend fun consumeEnglishAutoSpace(key: String, replacement: String? = EnglishAutoSpace.replacementFor(key)): Boolean {
         if (EnglishAutoSpace.isNeutral(key)) return false
         val armed = englishAutoSpace.take() ?: return false
         // 已经在打下一个词（九键的数字键不经过这里，不会先把自动空格作废）：不算紧跟着选的词，键照常处理。
         if (service.candidateState.value.isComposing || service.rimeEngine.getInput().isNotEmpty()) return false
-        val replacement = EnglishAutoSpace.replacementFor(key) ?: return false
+        if (replacement == null) return false
         return withEditor {
             if (service.uiState.value.inputTarget.isInternal) return@withEditor false
             val ic = service.currentInputConnection ?: return@withEditor false

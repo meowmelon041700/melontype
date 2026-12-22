@@ -35,9 +35,27 @@ public final class T9EnglishLetterCaseProbe {
         String[][] rows = engine.nativeInspectCandidates(100);
         require(rows.length > 0 && rows[0][0].equals("hello") && count(engine, "hello") == 1,
             "expected one leading hello for " + engine.nativeGetInput() + ": " + Arrays.deepToString(rows));
+        checkApostrophes(engine);
       }
     } finally {
       engine.nativeDestroy();
+    }
+  }
+
+  private static void checkApostrophes(RimeEngine engine) {
+    type(engine, "37483717");
+    require(count(engine, "driver's") == 1, "the separator must produce the possessive of driver");
+    choose(engine, "drivers");
+    require(count(engine, "driver's") == 1, "choosing letters must keep the apostrophe");
+    for (String[] example : new String[][] {
+        {"37483717", "driver's"}, {"37483771", "drivers'"}, {"416", "I'm"}}) {
+      type(engine, example[0]);
+      String[][] rows = engine.nativeInspectCandidates(30);
+      int rank = 0;
+      while (rank < rows.length && !rows[rank][0].equalsIgnoreCase(example[1])) ++rank;
+      require(rank < rows.length, "missing " + example[1] + ": " + Arrays.deepToString(rows));
+      require(engine.nativeSelectCandidateByGlobalIndex(rank) && example[1].equalsIgnoreCase(engine.nativeCommit()),
+          "could not commit " + example[1]);
     }
   }
 

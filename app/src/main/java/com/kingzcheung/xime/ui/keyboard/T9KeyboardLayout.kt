@@ -582,6 +582,7 @@ private fun T9KeyboardContent(
     val upperLetters = letterLabelsUppercase(LocalKeyboardInputPreferences.current, uiState.isAsciiMode, uiState.inputProfile)
     // 英文九键（自定义版）：长按数字键总是弹出「大写 数字 小写」一排，不用另开设置。
     val englishLetterMenu = uiState.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.ENGLISH
+    val englishT9 = uiState.currentSchemaId == com.kingzcheung.xime.settings.InputModes.ENGLISH_T9 && !uiState.isAsciiMode
     val density = LocalDensity.current
     val dragSpace = LocalKeyDragSpace.current
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
@@ -731,13 +732,18 @@ private fun T9KeyboardContent(
                 modifier = Modifier.fillMaxWidth().weight(1f),
             ) {
                 NineKeyButton(
-                    swipes = swipesFor("1"),
+                    swipes = swipesFor("1").let { swipes ->
+                        if (englishT9) swipes.copy(symbolInputText = "1", onSwipeUp = { commitDirect("1") },
+                            swipeUpText = "1".takeIf { swipeHints.up },
+                            swipeUpKeyLabel = if (swipeHints.up && hintsActive) "1" else "")
+                        else swipes
+                    },
 
-                    digit = "1", letters = "分词", flickDigitLongPress = true,
+                    digit = "1", letters = "分词", flickDigitLongPress = !englishT9,
                     ctrlShortcutLetter = com.kingzcheung.xime.keyboard.CtrlShortcuts.t9Letter('1'),
                     onSwipeStateChange = onSwipeStateChange,
                     onClick = {
-                        if (callbacks.onPreeditKeyInput?.invoke("1") != true)
+                        if (callbacks.onPreeditKeyInput?.invoke(if (englishT9) "'" else "1") != true)
                             controller.onDigitPressed("1", callbacks.onT9CommitIdleOne)
                     },
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,

@@ -148,6 +148,16 @@ an<Translation> T9EnglishTranslator::QueryLetterPicks(const string& input, const
   auto kept = New<FifoTranslation>();
   bool exact_spelled = false;
   string guide;  // 第一个整词，没点的位置照它给字母
+  std::set<string> marked_spellings;
+  const auto append_spelling = [&](const string& spelled) {
+    auto entry = New<DictEntry>();
+    entry->text = spelled;
+    entry->custom_code = digits + " ";
+    entry->preedit = spelled;
+    auto phrase = New<Phrase>(language(), "table", segment.start, segment.end, entry);
+    phrase->set_quality(initial_quality_);
+    kept->Append(phrase);
+  };
   for (int n = 0; words && !words->exhausted() && n < 300; ++n, words->Next()) {
     auto candidate = words->Peek();
     auto genuine = Candidate::GetGenuineCandidate(candidate);
@@ -183,7 +193,33 @@ an<Translation> T9EnglishTranslator::QueryLetterPicks(const string& input, const
       }
       phrase->set_preedit(shown);
     }
+    if (!apostrophes.empty()) marked_spellings.insert(text);
     kept->Append(candidate);
+  }
+  if (apostrophes.size() == 1 && apostrophes.front() > 0) {
+    const size_t split = apostrophes.front();
+    const bool trailing = split == digits.size();
+    if (trailing || (split + 1 == digits.size() && digits[split] == '7' &&
+                     (mask[split] == '?' || mask[split] == 's'))) {
+      // 先保留词典里的缩写，再查撇号前的完整词拼出 driver's、drivers' 等写法。
+      Segment stem_segment(segment.start, segment.start + split);
+      stem_segment.tags = segment.tags;
+      auto stems = TableTranslator::Query(digits.substr(0, split), stem_segment);
+      for (int n = 0; stems && !stems->exhausted() && n < 24; ++n, stems->Next()) {
+        const auto stem = stems->Peek();
+        const string& base = stem->text();
+        if (stem->end() != stem_segment.end || base.size() != split) continue;
+        bool fits = true;
+        for (size_t i = 0; i < split && fits; ++i) {
+          const char lower = base[i] >= 'A' && base[i] <= 'Z' ? base[i] - 'A' + 'a' : base[i];
+          fits = lower >= 'a' && lower <= 'z' && (mask[i] == '?' || mask[i] == lower);
+        }
+        if (!fits) continue;
+        const string spelled = base + (trailing ? "'" : "'s");
+        if (marked_spellings.insert(spelled).second) append_spelling(spelled);
+        exact_spelled = true;
+      }
+    }
   }
   if (!exact_spelled) {
     // 词典里没有对得上的整词（tg、tell 后又按了一键）：拼一个候选给出来，编码栏照它显示，选过会记住。
@@ -197,13 +233,7 @@ an<Translation> T9EnglishTranslator::QueryLetterPicks(const string& input, const
           (guide.size() == mask.size() ? guide[i] : kKeyLetters[digits[i] - '0'][0]);
     }
     while (next_mark < apostrophes.size()) { spelled += '\''; ++next_mark; }
-    auto entry = New<DictEntry>();
-    entry->text = spelled;
-    entry->custom_code = digits + " ";
-    entry->preedit = spelled;
-    auto phrase = New<Phrase>(language(), "table", segment.start, segment.end, entry);
-    phrase->set_quality(initial_quality_);
-    kept->Append(phrase);
+    append_spelling(spelled);
   }
   return kept;
 }
