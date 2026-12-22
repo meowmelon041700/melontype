@@ -61,7 +61,8 @@ public final class T9EnglishLetterCaseProbe {
 
   private static void checkSupplement(RimeEngine e) {
     for (String[] example : new String[][] {
-        {"94533473", "wildfire"}, {"2383774625", "aftershock"}, {"33493728466", "dehydration"}}) {
+        {"94533473", "wildfire"}, {"2383774625", "aftershock"}, {"33493728466", "dehydration"},
+        {"22257822233", "backstabbed"}, {"68377322833", "overreacted"}, {"74337837733", "sidestepped"}}) {
       type(e, example[0]);
       String[][] rows = e.nativeInspectCandidates(20);
       require(rows.length > 0 && rows[0][0].equals(example[1]), "missing first candidate " + example[1]);
