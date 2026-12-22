@@ -733,13 +733,14 @@ private fun T9KeyboardContent(
             ) {
                 NineKeyButton(
                     swipes = swipesFor("1").let { swipes ->
-                        if (englishT9) swipes.copy(symbolInputText = "1", onSwipeUp = { commitDirect("1") },
+                        if (englishT9) swipes.copy(symbolInputText = null, onSwipeUp = { commitDirect("1") },
                             swipeUpText = "1".takeIf { swipeHints.up },
                             swipeUpKeyLabel = if (swipeHints.up && hintsActive) "1" else "")
                         else swipes
                     },
 
                     digit = "1", letters = "分词", flickDigitLongPress = !englishT9,
+                    followSymbolSwipeDirection = !englishT9,
                     ctrlShortcutLetter = com.kingzcheung.xime.keyboard.CtrlShortcuts.t9Letter('1'),
                     onSwipeStateChange = onSwipeStateChange,
                     onClick = {
@@ -1458,6 +1459,7 @@ internal fun NineKeyButton(
     /** 按住 !@# 当 Ctrl 时这个键代表的字母（1 键 = W 关闭）。 */
     ctrlShortcutLetter: Char? = null,
     isTypingKey: Boolean = false,
+    followSymbolSwipeDirection: Boolean = true,
 ) {
     val digitLongPress = swipes.onSwipeUp.takeIf {
         flickDigitLongPress && digit.isNotEmpty() &&
@@ -1494,6 +1496,7 @@ internal fun NineKeyButton(
         swipeDownText = swipes.swipeDownText,
         swipeUpKeyLabel = swipes.swipeUpKeyLabel,
         swipeDownKeyLabel = swipes.swipeDownKeyLabel,
+        followSymbolSwipeDirection = followSymbolSwipeDirection,
         onSwipe = swipes.onSwipeUp?.let { handler -> { _: String -> handler() } },
         onSwipeDown = swipes.onSwipeDown?.let { handler -> { _: String -> handler() } },
         shadowEnabled = shadowEnabled,
