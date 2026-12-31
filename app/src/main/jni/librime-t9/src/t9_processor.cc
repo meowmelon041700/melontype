@@ -1415,7 +1415,10 @@ int T9Processor::QueryRimeConsumedDigits(
                             if (table->dictionary->Decode(phrase->code(), &syllables))
                                 for (const auto& syllable : syllables) code += syllable + " ";
                         }
-                        if (!code.empty()) *capture = {phrase->text(), {}, code, imported};
+                        if (!code.empty()) {
+                            *capture = {phrase->text(), {}, code};
+                            capture->imported_english = imported;
+                        }
                     }
                 }
             } else if (capture) {
