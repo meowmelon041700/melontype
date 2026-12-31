@@ -334,6 +334,7 @@ data class KeySlides(
                     flags.englishGlide -> setOf(KeySlide.GLIDE)
                     else -> corner
                 },
+                englishT9 = if (flags.cursor) cursor else corner,
             )
         }
 
