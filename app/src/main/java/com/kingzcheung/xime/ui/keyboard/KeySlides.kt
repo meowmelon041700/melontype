@@ -56,7 +56,7 @@ enum class KeySlide(val label: String) {
     /** 在 [keyboard] 上叫什么：选字母在合并键上是「左右滑选字母」，九键是「拂动选字母」。 */
     fun labelOn(keyboard: SlideKeyboard): String = when {
         this != KEY_LETTERS -> label
-        keyboard == SlideKeyboard.T9 -> "拂动选字母"
+        (keyboard == SlideKeyboard.T9 || keyboard == SlideKeyboard.ENGLISH_T9) -> "拂动选字母"
         else -> "左右滑选字母"
     }
 
@@ -87,7 +87,9 @@ enum class SlideKeyboard(val title: String, val prefKey: String, val options: Li
     T9("中文九键", "key_slide_t9",
         listOf(KeySlide.CORNER, KeySlide.CURSOR, KeySlide.STROKE, KeySlide.KEY_LETTERS, KeySlide.GLIDE, KeySlide.OFF)),
     OTHER_LETTERS("英文及其他语言", "key_slide_other_letters",
-        listOf(KeySlide.CORNER, KeySlide.CURSOR, KeySlide.GLIDE, KeySlide.OFF));
+        listOf(KeySlide.CORNER, KeySlide.CURSOR, KeySlide.GLIDE, KeySlide.OFF)),
+    ENGLISH_T9("英文九键", "key_slide_english_t9",
+        listOf(KeySlide.CORNER, KeySlide.KEY_LETTERS, KeySlide.CURSOR, KeySlide.OFF));
 
     /** 这个键盘上能选的功能（不含「关」）。 */
     val features: List<KeySlide> get() = options.filter { it != KeySlide.OFF }
@@ -136,6 +138,7 @@ enum class SlideKeyboard(val title: String, val prefKey: String, val options: Li
 
         fun of(language: InputLanguage, asciiMode: Boolean, mainLetterPage: Boolean, traits: LayoutTraits): SlideKeyboard? {
             if (!mainLetterPage) return null
+            if (!asciiMode && language == InputLanguage.ENGLISH && traits.tap == TapCode.DIGIT) return ENGLISH_T9
             if (asciiMode || language != InputLanguage.CHINESE) {
                 return if (traits.letterKeys || asciiMode) OTHER_LETTERS else null
             }
@@ -160,7 +163,7 @@ fun SlideKeyboard.featuresOn(profile: InputProfile, asciiMode: Boolean): List<Ke
         when (slide) {
             KeySlide.CORNER -> can(LayoutFeature.KEY_CORNERS)
             KeySlide.CURSOR -> can(LayoutFeature.KEY_CURSOR)
-            KeySlide.KEY_LETTERS -> can(LayoutFeature.KEY_LETTER_SLIDE)
+            KeySlide.KEY_LETTERS -> this == SlideKeyboard.ENGLISH_T9 || can(LayoutFeature.KEY_LETTER_SLIDE)
             KeySlide.STROKE -> can(LayoutFeature.KEY_SLIDE_STROKE)
             KeySlide.HANDWRITING -> can(LayoutFeature.KEYBOARD_HANDWRITING)
             // 九键有自己的滑行；英文滑行支持所有拉丁字母键盘（含单字母、自定义排列与合并键布局）。
@@ -185,6 +188,7 @@ val SlideKeyboard.defaultSchema: String get() = when (this) {
     SlideKeyboard.CHINESE_LETTERS -> "rime_ice"
     SlideKeyboard.MERGED -> "pinyin_14jian"
     SlideKeyboard.T9 -> "t9_pinyin"
+    SlideKeyboard.ENGLISH_T9 -> InputModes.ENGLISH_T9
     SlideKeyboard.OTHER_LETTERS -> InputModes.ENGLISH
 }
 
@@ -211,12 +215,14 @@ data class KeySlides(
     val merged: SlideSet = setOf(KeySlide.CORNER, KeySlide.KEY_LETTERS),
     val t9: SlideSet = setOf(KeySlide.CORNER),
     val otherLetters: SlideSet = setOf(KeySlide.CORNER),
+    val englishT9: SlideSet = setOf(KeySlide.CORNER),
 ) {
     operator fun get(keyboard: SlideKeyboard): SlideSet = when (keyboard) {
         SlideKeyboard.CHINESE_LETTERS -> chineseLetters
         SlideKeyboard.MERGED -> merged
         SlideKeyboard.T9 -> t9
         SlideKeyboard.OTHER_LETTERS -> otherLetters
+        SlideKeyboard.ENGLISH_T9 -> englishT9
     }
 
     /** 整组换掉（只收这个键盘有的、互不冲突的；不合法的不收）。 */
@@ -228,6 +234,7 @@ data class KeySlides(
             SlideKeyboard.MERGED -> copy(merged = clean)
             SlideKeyboard.T9 -> copy(t9 = clean)
             SlideKeyboard.OTHER_LETTERS -> copy(otherLetters = clean)
+            SlideKeyboard.ENGLISH_T9 -> copy(englishT9 = clean)
         }
     }
 
@@ -418,12 +425,14 @@ data class CornerModes(
     val merged: CornerMode = CornerMode.SWIPE,
     val t9: CornerMode = CornerMode.SWIPE,
     val otherLetters: CornerMode = CornerMode.SWIPE,
+    val englishT9: CornerMode = CornerMode.SWIPE,
 ) {
     operator fun get(keyboard: SlideKeyboard): CornerMode = when (keyboard) {
         SlideKeyboard.CHINESE_LETTERS -> chineseLetters
         SlideKeyboard.MERGED -> merged
         SlideKeyboard.T9 -> t9
         SlideKeyboard.OTHER_LETTERS -> otherLetters
+        SlideKeyboard.ENGLISH_T9 -> englishT9
     }
 
     fun set(keyboard: SlideKeyboard, mode: CornerMode): CornerModes = when (keyboard) {
@@ -431,10 +440,11 @@ data class CornerModes(
         SlideKeyboard.MERGED -> copy(merged = mode)
         SlideKeyboard.T9 -> copy(t9 = mode)
         SlideKeyboard.OTHER_LETTERS -> copy(otherLetters = mode)
+        SlideKeyboard.ENGLISH_T9 -> copy(englishT9 = mode)
     }
 
     companion object {
-        fun all(mode: CornerMode) = CornerModes(mode, mode, mode, mode)
+        fun all(mode: CornerMode) = CornerModes(mode, mode, mode, mode, mode)
 
         /** 存角标方式的键：key_corner_mode_chinese_letters 这样，跟 [SlideKeyboard.prefKey] 对得上。 */
         fun prefKey(keyboard: SlideKeyboard): String = keyboard.prefKey.replace("key_slide_", "key_corner_mode_")
@@ -446,7 +456,7 @@ data class CornerModes(
 
 /** 旧版本（1.16.13 及以前）里会把这个键盘的上下滑占掉、角标被挪去长按的功能（迁移时用）。 */
 private fun SlideKeyboard.oldVerticalOwner(slide: KeySlide): Boolean =
-    slide == KeySlide.GLIDE || slide == KeySlide.HANDWRITING || this == SlideKeyboard.T9 && slide == KeySlide.KEY_LETTERS
+    slide == KeySlide.GLIDE || slide == KeySlide.HANDWRITING || (this == SlideKeyboard.T9 || this == SlideKeyboard.ENGLISH_T9) && slide == KeySlide.KEY_LETTERS
 
 /**
  * 旧版本存的角标设置换成每个键盘的「输入角标」+ [CornerMode]，只做一次（[CornerModes.MIGRATED_KEY]），手感不变：
@@ -540,7 +550,7 @@ fun KeyboardInputPreferences.toggleKeySlide(keyboard: SlideKeyboard, slide: KeyS
 /** 这个键盘现在实际用的角标方式：上下滑被占着时临时是「仅长按」（[KeySwipeRoute]），否则是存着的。设置页卡片标「现在临时用」。 */
 fun KeyboardInputPreferences.effectiveCornerMode(keyboard: SlideKeyboard): CornerMode {
     val set = keySlides[keyboard]
-    val occupied = KeySlide.GLIDE in set || KeySlide.HANDWRITING in set || keyboard == SlideKeyboard.T9 && KeySlide.KEY_LETTERS in set
+    val occupied = KeySlide.GLIDE in set || KeySlide.HANDWRITING in set || (keyboard == SlideKeyboard.T9 || keyboard == SlideKeyboard.ENGLISH_T9) && KeySlide.KEY_LETTERS in set
     return if (occupied) CornerMode.LONG_ONLY else cornerModes[keyboard]
 }
 
@@ -692,7 +702,7 @@ fun KeyboardInputPreferences.forSlideKeyboard(keyboard: SlideKeyboard?, profile:
         glideTyping = on(KeySlide.GLIDE) && keyboard == SlideKeyboard.OTHER_LETTERS,
         chineseGlideTyping = on(KeySlide.GLIDE) && (keyboard == SlideKeyboard.CHINESE_LETTERS || keyboard == SlideKeyboard.MERGED),
         t9GlideTyping = on(KeySlide.GLIDE) && keyboard == SlideKeyboard.T9,
-        t9FlickLetters = on(KeySlide.KEY_LETTERS) && keyboard == SlideKeyboard.T9,
+        t9FlickLetters = on(KeySlide.KEY_LETTERS) && (keyboard == SlideKeyboard.T9 || keyboard == SlideKeyboard.ENGLISH_T9),
         fourteenLetterSwipe = on(KeySlide.KEY_LETTERS) && keyboard == SlideKeyboard.MERGED,
         strokeAssistSlide = on(KeySlide.STROKE),
         keyboardHandwriting = on(KeySlide.HANDWRITING),

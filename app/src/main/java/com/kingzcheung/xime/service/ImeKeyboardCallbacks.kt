@@ -454,7 +454,13 @@ internal fun rememberImeKeyboardCallbacks(
                 onT9UnconsumedDelete = service.keyRouter::processDeleteKey,
                 onT9CommitIdleOne = {
                     commitIdleT9One(service.t9PartialSegments.isNotEmpty(), service.rimeEngine::queuedT9IsIdle) {
-                        service.textCommit.literalSubmission(it)?.invoke()
+                        val state = service.uiState.value
+                        if (state.currentSchemaId == com.kingzcheung.xime.settings.InputModes.ENGLISH_T9 && !state.isAsciiMode) {
+                            if (!service.keyRouter.consumeEnglishAutoSpace(WORD_APOSTROPHE, replacement = WORD_APOSTROPHE))
+                                withContext(Dispatchers.Main) {
+                                    service.commitTextAndPredict(WORD_APOSTROPHE, isPaste = false, allowPrediction = false)
+                                }
+                        } else service.textCommit.literalSubmission(it)?.invoke()
                     }
                 },
                 onT9ReplaceFullPinyin = { pinyin ->
@@ -556,6 +562,7 @@ internal fun rememberImeKeyboardCallbacks(
                 onAssociationDelete = { word ->
                     service.keyRouter.forgetAssociationCandidate(word)
                 },
+                onHideT9Candidate = service.keyRouter::hideT9Candidate,
                 onEmojiCandidateTone = { index, global, base, toned ->
                     service.keyRouter.selectEmojiCandidateTone(index, global, base, toned)
                 },

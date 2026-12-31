@@ -445,7 +445,7 @@
             android:name="com.kingzcheung.xime.service.XimeInputMethodService"
             android:directBootAware="true"
             android:exported="true"
-            android:label="CyIME"
+            android:label="${imeLabel}"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />

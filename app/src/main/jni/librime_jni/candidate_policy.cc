@@ -454,6 +454,7 @@ struct PhraseContext {
   bool auto_aux = false;
   // A reading is chosen on the left rail (pinyin_selection::HasActiveSelection): words with Latin letters are dropped.
   bool reading_chosen = false;
+  bool t9_picks_first = false;
   // Nine keys, input that reads as one character or as a two-character word: see WordsAmongCharacters.
   const AloneRow* alone = nullptr;
   // t9/menu_by_likelihood (menu_likelihood.h): ln P(text) under the word model; null when off or without a model.
@@ -774,13 +775,12 @@ class PolicyTranslation : public Translation {
       // From there it gives way to the far more common of those words (装备 before 装B for zhuangb), on 26 keys too.
       MixedWordsByWorth(context.code_prior);
     }
-    // Imported English words (CellDictionaryEnglish) come right after the first Chinese
-    // candidate on nine keys, where short digit codes collide with common Chinese: they
-    // never take the first place from it.
+    // An unlearned imported English word gives the first place to the first Chinese candidate.
     if (!input.empty() && input.find_first_not_of("0123456789' ") == std::string::npos) {
       const auto chinese = std::find_if(head_.begin(), head_.end(), [](const auto& c) {
         const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
-        return !p || !p->language() || p->language()->name().rfind("user_cyime_cells_en", 0) != 0;
+        return !p || !p->language() || p->language()->name().rfind("user_cyime_cells_en", 0) != 0 ||
+               p->entry().commit_count > 0;
       });
       if (chinese != head_.begin() && chinese != head_.end()) std::rotate(head_.begin(), chinese, chinese + 1);
     }
@@ -1249,6 +1249,18 @@ class PolicyTranslation : public Translation {
     KeepSeen(context.seen);
     ListPieces(context);
     if (particles) particles->Promote(input, particle_start, head_, hidden, seen_, exact_lookup);
+    if (context.t9_picks_first) {
+      std::stable_partition(head_.begin(), head_.end(), [this](const auto& item) {
+        if (item->start() != 0 || item->end() != end_) return false;
+        const auto phrase = As<Phrase>(Candidate::GetGenuineCandidate(item));
+        if (!phrase) return false;
+        const auto sentence = As<Sentence>(phrase);
+        if (sentence && sentence->components().size() != 1) return false;
+        const auto& entry = sentence ? sentence->components().front() : phrase->entry();
+        return entry.commit_count > 0 && !entry.IsPredictiveMatch() &&
+               (phrase->type() == "user_table" || phrase->spelt_in_full());
+      });
+    }
     Advance();
   }
   bool Next() override { current_.reset(); Advance(); return !exhausted(); }
@@ -2115,6 +2127,7 @@ class CandidatePolicy : public Filter {
     context.explicit_aux = explicit_aux;
     context.auto_aux = auto_aux;
     context.reading_chosen = cyime::pinyin_selection::HasActiveSelection(*engine_->context(), engine_->schema());
+    context.t9_picks_first = whole && numeric && engine_->schema()->schema_id() == "t9_pinyin";
     const auto exact_prop = engine_->context()->get_property(cyime::exact_letter::kProperty);
     const std::string exact_lookup(cyime::exact_letter::Lookup(exact_prop, input));
     return New<PolicyTranslation>(source, input, numeric, omission,

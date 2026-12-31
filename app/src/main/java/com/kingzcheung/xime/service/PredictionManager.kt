@@ -182,6 +182,7 @@ class PredictionManager(
         FileLogger.i(TAG, "Initializing association system")
         
         serviceScope.launch(Dispatchers.IO) {
+            EnglishT9Pairs.warm(context)
             try {
                 if (!ExtensionManager.isInitialized()) {
                     FileLogger.d(TAG, "ExtensionManager not initialized, initializing...")

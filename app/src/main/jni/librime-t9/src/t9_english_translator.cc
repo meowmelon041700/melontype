@@ -1,11 +1,15 @@
 #include "t9_english_translator.h"
+#include "t9_letter_guess.h"
 #ifndef T9_ALGO_ONLY_BUILD
 #include <algorithm>
+#include <vector>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <map>
 #include <set>
+#include <rime/context.h>
+#include <rime/engine.h>
 #include <rime/deployer.h>
 #include <rime/segmentation.h>
 #include <rime/service.h>
@@ -122,7 +126,121 @@ class EnglishLearningTranslation : public CacheTranslation {
   std::map<string, const Phrase*> short_slotted_;
 };
 }  // namespace
+an<Translation> T9EnglishTranslator::QueryLetterPicks(const string& input, const Segment& segment) {
+  // 输入里：字母 = 左栏点定的字母，数字 = 没定的键，' = 点字母时引擎加的分隔（不算字），
+  // - = 分词键（schema speller/delimiter 第二个字符），在英文九键里当单词里的撇号（4-6 → I'm）。
+  static const char kDigitOf[27] = "22233344455566677778889999";
+  static const char* const kKeyLetters[10] = {"", "", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"};
+  string digits, mask;  // mask：所点的字母，没点的位置是 '?'
+  std::vector<size_t> apostrophes;  // 撇号前面有几个字母
+  for (char c : input) {
+    if (c == '\'' || c == ' ') continue;
+    if (c == '-') { if (apostrophes.empty() || apostrophes.back() != digits.size()) apostrophes.push_back(digits.size()); continue; }
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (c >= 'a' && c <= 'z') { digits += kDigitOf[c - 'a']; mask += c; }
+    else if (c >= '2' && c <= '9') { digits += c; mask += '?'; }
+    else return nullptr;
+  }
+  if (digits.empty() || digits.size() > 32) return nullptr;
+  Segment by_digits(segment.start, segment.start + digits.size());
+  by_digits.tags = segment.tags;
+  auto words = Query(digits, by_digits);
+  auto kept = New<FifoTranslation>();
+  bool exact_spelled = false;
+  string guide;  // 第一个整词，没点的位置照它给字母
+  std::set<string> marked_spellings;
+  const auto append_spelling = [&](const string& spelled) {
+    auto entry = New<DictEntry>();
+    entry->text = spelled;
+    entry->custom_code = digits + " ";
+    entry->preedit = spelled;
+    auto phrase = New<Phrase>(language(), "table", segment.start, segment.end, entry);
+    phrase->set_quality(initial_quality_);
+    kept->Append(phrase);
+  };
+  for (int n = 0; words && !words->exhausted() && n < 300; ++n, words->Next()) {
+    auto candidate = words->Peek();
+    auto genuine = Candidate::GetGenuineCandidate(candidate);
+    const string& text = genuine ? genuine->text() : candidate->text();
+    if (candidate->end() != by_digits.end) continue;
+    // 去掉撇号的字母，和每个撇号前有几个字母
+    string bare;
+    std::vector<size_t> marks;
+    bool letters_only = true;
+    for (char c : text) {
+      if (c == '\'') { marks.push_back(bare.size()); continue; }
+      if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) { letters_only = false; break; }
+      bare += (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+    if (!letters_only || bare.size() < mask.size()) continue;
+    if (guide.empty() && bare.size() == mask.size()) guide = bare;
+    bool fits = true;
+    for (size_t i = 0; i < mask.size() && fits; ++i) fits = mask[i] == '?' || bare[i] == mask[i];
+    for (size_t a : apostrophes) fits = fits && std::find(marks.begin(), marks.end(), a) != marks.end();
+    if (!fits) continue;
+    if (bare.size() == mask.size()) exact_spelled = true;
+    candidate->set_end(segment.end);
+    if (genuine && genuine != candidate) genuine->set_end(segment.end);
+    // 编码栏显示这个词对应的字母（tg、th…、i'm），不显示引擎里的分隔（t'g）。
+    if (auto phrase = As<Phrase>(genuine ? genuine : candidate)) {
+      string shown;
+      size_t letters = 0;
+      for (char c : text) {
+        if (letters >= mask.size() && c != '\'') break;
+        if (c == '\'') { shown += c; continue; }
+        shown += mask[letters] != '?' ? mask[letters] : bare[letters];
+        ++letters;
+      }
+      phrase->set_preedit(shown);
+    }
+    if (!apostrophes.empty()) marked_spellings.insert(text);
+    kept->Append(candidate);
+  }
+  if (apostrophes.size() == 1 && apostrophes.front() > 0) {
+    const size_t split = apostrophes.front();
+    const bool trailing = split == digits.size();
+    if (trailing || (split + 1 == digits.size() && digits[split] == '7' &&
+                     (mask[split] == '?' || mask[split] == 's'))) {
+      // 先保留词典里的缩写，再查撇号前的完整词拼出 driver's、drivers' 等写法。
+      Segment stem_segment(segment.start, segment.start + split);
+      stem_segment.tags = segment.tags;
+      auto stems = TableTranslator::Query(digits.substr(0, split), stem_segment);
+      for (int n = 0; stems && !stems->exhausted() && n < 24; ++n, stems->Next()) {
+        const auto stem = stems->Peek();
+        const string& base = stem->text();
+        if (stem->end() != stem_segment.end || base.size() != split) continue;
+        bool fits = true;
+        for (size_t i = 0; i < split && fits; ++i) {
+          const char lower = base[i] >= 'A' && base[i] <= 'Z' ? base[i] - 'A' + 'a' : base[i];
+          fits = lower >= 'a' && lower <= 'z' && (mask[i] == '?' || mask[i] == lower);
+        }
+        if (!fits) continue;
+        const string spelled = base + (trailing ? "'" : "'s");
+        if (marked_spellings.insert(spelled).second) append_spelling(spelled);
+        exact_spelled = true;
+      }
+    }
+  }
+  if (!exact_spelled) {
+    // 词典里没有对得上的整词（tg、tell 后又按了一键）：拼一个候选给出来，编码栏照它显示，选过会记住。
+    // 没点的位置按英文字母搭配猜（t9_letter_guess.h），猜不出才用第一个整词的字母或键上的第一个字母。
+    const string guess = t9_letter_guess::Guess(digits, mask);
+    string spelled;
+    size_t next_mark = 0;
+    for (size_t i = 0; i < mask.size(); ++i) {
+      while (next_mark < apostrophes.size() && apostrophes[next_mark] == i) { if (i > 0) spelled += '\''; ++next_mark; }
+      spelled += mask[i] != '?' ? mask[i] : !guess.empty() ? guess[i] :
+          (guide.size() == mask.size() ? guide[i] : kKeyLetters[digits[i] - '0'][0]);
+    }
+    while (next_mark < apostrophes.size()) { spelled += '\''; ++next_mark; }
+    append_spelling(spelled);
+  }
+  return kept;
+}
+
 an<Translation> T9EnglishTranslator::Query(const string& input, const Segment& segment) {
+  if (letter_picks_ && input.find_first_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") != string::npos)
+    return QueryLetterPicks(input, segment);
   an<Translation> exact =
       New<EnglishLearningTranslation>(TableTranslator::Query(input, segment), exact_quality_,
                                       common_short_quality_, common_short_min_count_);
@@ -139,9 +257,29 @@ an<Translation> T9EnglishTranslator::Query(const string& input, const Segment& s
     for (const auto& word : words) sorted->Append(word);
     exact = exact->exhausted() ? an<Translation>(sorted) : an<Translation>(sorted + exact);
   }
+  // 英文九键（自定义版）：词典里没有这串键的整词（生词、名字），按字母搭配猜一个拼法放第一，
+  // 在左栏点字母就改那一位（QueryLetterPicks）。选了会记住，下次排第一。
+  if (letter_picks_ && (!exact || exact->exhausted()) && input.size() >= 2 && input.size() <= 32 &&
+      input.find_first_not_of("23456789") == string::npos && segment.HasAnyTagIn(tags_)) {
+    const string guess = t9_letter_guess::Guess(input, string(input.size(), '?'));
+    if (!guess.empty()) {
+      auto entry = New<DictEntry>();
+      entry->text = guess;
+      entry->custom_code = input + " ";
+      entry->preedit = guess;
+      auto phrase = New<Phrase>(language(), "table", segment.start, segment.start + input.size(), entry);
+      phrase->set_quality(initial_quality_);
+      auto guessed = New<FifoTranslation>();
+      guessed->Append(phrase);
+      exact = guessed;
+    }
+  }
   // CyIME: a few common words starting with the typed keys, after the whole words: English typed
   // half way shows up as on 26 keys. From 4 keys on, so short inputs stay Chinese.
-  if (completion_limit_ > 0 && input.size() >= 4 && input.size() <= 32 &&
+  // 英文九键（letter_picks）的补全跟设置里的「英文补全建议」走（选项 _cyime_t9_en_completion_off）。
+  const bool completion_off = letter_picks_ && engine_ && engine_->context() &&
+                              engine_->context()->get_option("_cyime_t9_en_completion_off");
+  if (!completion_off && completion_limit_ > 0 && input.size() >= static_cast<size_t>(std::max(1, completion_min_keys_)) && input.size() <= 32 &&
       input.find_first_not_of(completion_keys_) == string::npos && segment.HasAnyTagIn(tags_) &&
       dict_ && dict_->loaded()) {
     DictEntryIterator iter;

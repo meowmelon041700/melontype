@@ -1,0 +1,18 @@
+# Internal compilation dependency, not a user-visible input mode.
+# 英文九键（cyime_english_t9，自定义版）的词典：英文单词方案的完整词表（cyime_english）换成数字键编码，
+# 由构建生成（app/build-logic/tasks-chinese.gradle.kts）。
+schema:
+  schema_id: cyime_t9_english_words
+  name: 英文九键词典依赖
+  version: "1"
+engine:
+  processors: [speller, selector, express_editor]
+  segmentors: [abc_segmentor]
+  translators: [table_translator]
+speller:
+  alphabet: "0123456789"
+  algebra: []
+translator:
+  dictionary: cyime_t9_english_words
+  enable_completion: false
+  enable_sentence: false

@@ -31,11 +31,17 @@ internal object EnglishNextWords {
         .takeIf { it.isNotEmpty() && it.all { char -> char in 'a'..'z' } }
 
     /** 须在后台线程调用（第一次要读双词表）。 */
-    fun predict(context: Context, previous: String): List<String> {
+    fun predict(context: Context, previous: String, personalized: Boolean = false): List<String> {
         val key = key(previous) ?: return emptyList()
-        return choose(GlideLexicon.bigrams(context).next(key, LIMIT * 3), cleanWords(context),
+        val learned = if (personalized) EnglishT9Pairs.next(context, previous) else emptyList()
+        val bundled = choose(GlideLexicon.bigrams(context).next(key, LIMIT * 3), cleanWords(context),
             GlideLexicon.contractions(context)::display)
+        return merge(learned, bundled)
     }
+
+    internal fun merge(learned: List<String>, bundled: List<String>): List<String> =
+        if (learned.isEmpty()) bundled else
+            (learned + bundled).distinctBy { it.lowercase().replace('’', '\'') }.take(LIMIT)
 
     /**
      * 双词表给的词里只留 english.txt 有的，单个字母只留 a 和 I；去撇号的写法换回缩写（im → I'm），i 写成 I。

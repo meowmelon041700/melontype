@@ -47,6 +47,7 @@ public final class RimeEngine {
     public native String nativeGetCurrentSchema();
     public native String nativeGetSchemaString(String schema, String key);
     public native void nativeSetOption(String option, boolean value);
+    public native void nativeSetIncognito(boolean enabled);
     public native void nativeSetNeighborMap(String encoded);
     public native void nativeSetTouchCosts(String encoded);
     public native void nativeSetT9LeftContext(String text);
@@ -60,6 +61,8 @@ public final class RimeEngine {
     public native boolean nativeT9SelectPinyinDirect(String pinyin, int digitLength);
     public native boolean nativeT9SelectCandidate(String pinyin, String text, int textLength);
     public native boolean nativeT9LeavesDigits(String text);
+    public native boolean nativeT9SelectCandidateWithLearning(
+            String pinyin, String text, int textLength, boolean explicitlySelected);
     public native boolean nativeT9FixLetter(String letter);
     public native int nativeT9RefinementState();
     public native boolean nativeRefineT9Sentences();
@@ -82,15 +85,18 @@ public final class RimeEngine {
     public native String nativeCommit();
     public native int nativeForgetCandidate(int index, boolean global);
     public native boolean nativeSetCandidatePinned(String text, boolean pinned);
-    public native void nativeSetIncognito(boolean on);
     public native String nativeOpenccConvert(String configPath, String text);
     public native String nativeT9GetRemainingDigits();
     public native int nativeT9GetAndConsumeUndoneRightCommitCount();
     public native String[][] nativeInspectCandidates(int limit);
+    public native String nativeHideT9Candidate(int index, boolean global, String expected);
+    public native boolean nativeRestoreT9Candidate(String code, String text);
+    public native void nativeRefreshComposition();
     public native void nativeDestroy();
     public native boolean nativeT9Memorize(String text, String pinyin);
     public native int nativeUnlearn(String rows);
     public native boolean nativeExportUserDictForUndo(String file);
+    public native boolean nativeExportUserDict(String file);
     // Host replay only (tools/ime_lab/host_replay/host_replay_jni.cc); absent from the Android library.
     public native String[] nativeHostWorkCounterNames();
     public native long[] nativeHostTakeWorkCounters();

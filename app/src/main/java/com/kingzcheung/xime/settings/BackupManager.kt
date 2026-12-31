@@ -195,9 +195,10 @@ object BackupManager {
             relative == "cyime_pins.txt" || relative == EnglishWordMemory.FILE_NAME || relative == EnglishWordMemory.DEMOTED_FILE_NAME ||
             // 删掉的现算整句（同一串编码不再首选，SentenceBlockList）
             relative == SentenceBlockList.FILE_NAME ||
+            relative == EnglishWordMemory.T9_PICKS_FILE_NAME ||
             // 设置页「删掉的候选」：旧版本长按删掉、现在还屏蔽着的候选（九键、26 键各一份）
             relative == LegacySuppression.FILE_NAME || relative == LegacySuppression.RELEASED_NAME ||
-            relative == "cyime-hidden-candidates.txt" ||
+            relative == "cyime-hidden-candidates.txt" || relative == "cyime_t9_hidden_by_code.txt" ||
             // 补充词库生成的 user_cyime_cells_* 由补充词库设置重建，不算个人词库
             (relative.startsWith("user_") && !relative.startsWith("user_cyime_cells_") && relative.endsWith(".dict.yaml"))
     }

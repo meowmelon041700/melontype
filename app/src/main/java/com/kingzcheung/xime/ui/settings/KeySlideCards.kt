@@ -49,7 +49,8 @@ import com.kingzcheung.xime.ui.keyboard.toggleKeySlideEverywhere
 internal fun SlideKeyboard.rowTitle(): String = when (this) {
     SlideKeyboard.CHINESE_LETTERS -> "26 键"
     SlideKeyboard.MERGED -> "合并键"
-    SlideKeyboard.T9 -> "九键"
+    SlideKeyboard.T9 -> "中文九键"
+    SlideKeyboard.ENGLISH_T9 -> "英文九键"
     SlideKeyboard.OTHER_LETTERS -> "其他语言"
 }
 

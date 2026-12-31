@@ -2086,6 +2086,9 @@ class RimeEngine {
     private external fun nativeT9ManualSeparators(): IntArray?
     private external fun nativeT9SelectCandidate(pinyin: String, text: String?, textLength: Int): Boolean
     private external fun nativeT9LeavesDigits(text: String): Boolean
+    private external fun nativeT9SelectCandidateWithLearning(
+        pinyin: String, text: String?, textLength: Int, explicitlySelected: Boolean,
+    ): Boolean
     private external fun nativeT9Memorize(text: String, pinyin: String): Boolean
     private external fun nativeSetIncognito(on: Boolean)
     private external fun nativeNoteTypedText(text: String)
@@ -2285,7 +2288,9 @@ class RimeEngine {
     }
 
     @androidx.annotation.WorkerThread
-    internal fun selectQueuedT9Candidate(pinyin: String, text: String?, length: Int, revision: Long): Pair<Boolean, RimeProcessResult>? = locked {
+    internal fun selectQueuedT9Candidate(
+        pinyin: String, text: String?, length: Int, revision: Long, explicitlySelected: Boolean = false,
+    ): Pair<Boolean, RimeProcessResult>? = locked {
         if (!isCandidateRevisionCurrent(revision) || !isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked null
         candidateRevision.incrementAndGet()
         // A partial choice becomes history for the remaining digits (ignored after a full commit).
@@ -2294,7 +2299,7 @@ class RimeEngine {
         val caretKeys = nativePinyinEditSnapshot().getOrNull(1)?.toIntOrNull()
             ?.takeIf { it < before.length }?.let { codeKeysBefore(before, it) }
         // 繁体输出时按简体对 Rime 的词条（见 learnAsSimplified），抓到的码和上屏后学词用的字对得上。
-        val full = nativeT9SelectCandidate(pinyin, text?.let(::learnedText), length)
+        val full = nativeT9SelectCandidateWithLearning(pinyin, text?.let(::learnedText), length, explicitlySelected)
         // A caret inside the code still bounds what is left of it, as in full pinyin.
         val remaining = nativeT9GetRemainingDigits().orEmpty()
         val consumed = codeKeysBefore(before, before.length) - codeKeysBefore(remaining, remaining.length)
@@ -2457,10 +2462,39 @@ class RimeEngine {
      * 用户词库整份快照（[exportUserDict] 同一格式）、两份英文记忆文件原样、固定过的位置；
      * 只在同一方案、同一串编码下能用（撤销只到下一次按键之前）。九键长句模型自己学的那一层不在里面。
      */
+    internal sealed interface CandidateUndo { val text: String }
+
     internal class ForgetSnapshot(
-        val text: String, val schemaId: String, val input: String,
+        override val text: String, val schemaId: String, val input: String,
         val userDict: File, val englishFiles: Map<String, ByteArray?>, val pinnedPlace: Int?,
-    )
+    ) : CandidateUndo
+
+    internal data class HiddenT9Candidate(val code: String, override val text: String) : CandidateUndo
+
+    @androidx.annotation.WorkerThread
+    internal fun hideT9CandidateAtRevision(index: Int, revision: Long, text: String, global: Boolean): HiddenT9Candidate? = locked {
+        if (index < 0 || text.isBlank() || !isCandidateRevisionCurrent(revision) ||
+            !isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked null
+        val code = nativeHideT9Candidate(index, global, text)?.takeIf(String::isNotEmpty) ?: return@locked null
+        candidateRevision.incrementAndGet()
+        HiddenT9Candidate(code, text)
+    }
+
+    internal fun hiddenT9Candidates(): List<HiddenT9Candidate> = locked {
+        if (!isInitialized || nativeIsMaintaining()) return@locked emptyList()
+        nativeListHiddenT9Candidates().map { HiddenT9Candidate(it[0], it[1]) }
+    }
+
+    internal fun restoreT9Candidate(entry: HiddenT9Candidate): Boolean = locked {
+        if (!isInitialized || nativeIsMaintaining() || !nativeRestoreT9Candidate(entry.code, entry.text)) return@locked false
+        candidateRevision.incrementAndGet()
+        if (nativeHasSession()) nativeRefreshComposition()
+        true
+    }
+
+    private external fun nativeHideT9Candidate(index: Int, global: Boolean, text: String): String?
+    private external fun nativeRestoreT9Candidate(code: String, text: String): Boolean
+    private external fun nativeListHiddenT9Candidates(): Array<Array<String>>
 
     /** [forgetCandidateUndoable] 的结果：[undo] 为 null 时不能撤销（快照没留成，或什么都没改）。 */
     internal class ForgetOutcome(val result: Int, val undo: ForgetSnapshot?)
@@ -2485,7 +2519,7 @@ class RimeEngine {
             if (!nativeExportUserDictForUndo(snapshotFile.path)) return@runCatching null
             val dir = File(userDataDir)
             val english = listOf(EnglishWordMemory.FILE_NAME, EnglishWordMemory.DEMOTED_FILE_NAME,
-                SentenceBlockList.FILE_NAME).associateWith { name ->
+                SentenceBlockList.FILE_NAME, EnglishWordMemory.T9_PICKS_FILE_NAME).associateWith { name ->
                 File(dir, name).takeIf { it.isFile }?.readBytes()
             }
             val pin = nativeCandidatePinInfo(expectedText)?.takeIf { it.getOrNull(0) == 1 }?.getOrElse(1) { 0 }

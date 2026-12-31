@@ -64,8 +64,7 @@ public:
     //     几股/击鼓 均 "ji gu"）。
     bool SelectCandidate(const std::string& candidate_pinyin,
                          const std::string& candidate_text,
-                         int candidate_text_length);
-    // 点的是没有注释的候选（表情、符号名），而且它只对应编码的前一段：后面的数字还没选，不能整段收掉。
+                         int candidate_text_length, bool explicitly_selected = false);
     bool LeavesDigits(const std::string& candidate_text) const { return PartialSource(candidate_text).has_value(); }
 
     // ── 用户词典调频（Kotlin 上屏路径为唯一真相源）──
@@ -83,7 +82,7 @@ public:
     // 右选只占前一段时去掉这一段的字母、留下后面的继续选，返回 false（partial）；
     // 选到末尾返回 true；不是这种纯字母输入时返回 nullopt，按原逻辑处理。
     std::optional<bool> SelectLetterCandidate(const std::string& candidate_pinyin,
-                                              const std::string& candidate_text);
+                                              const std::string& candidate_text, bool explicitly_selected);
     bool HasLetterConstraints() const { return !letter_constraints_.empty(); }
     // candidate 占 RIME input 的 [rime_start, rime_end)、拼音注释为 comment 时，是否满足全部字母约束。
     bool MatchesLetterConstraints(size_t rime_start, size_t rime_end, const std::string& comment) const;
@@ -244,7 +243,7 @@ private:
     std::optional<SourceWord> PartialSource(const std::string& candidate_text) const;
     // SelectCandidate 的本体。learn 为 false：上屏的字不是这个词，不记它的编码。
     bool ChooseWord(const std::string& candidate_pinyin, const std::string& candidate_text,
-                    int candidate_text_length, bool learn);
+                    int candidate_text_length, bool learn, bool explicitly_selected);
 
     // 方案 A（消费算法优化）：查询 RIME 候选的实际匹配结束位置，
     // 换算为 T9 应消费的数字位数（RIME input[0:end) 中数字字符数，跳过分隔符）。
@@ -331,6 +330,8 @@ private:
     // kNone（英文/词级预测方案）：左栏返回 IDLE、首音节候选为空、左选 no-op。
     t9_panel_state::LeftPanelMode left_panel_mode_ =
         t9_panel_state::LeftPanelMode::kPinyin;
+    // 实际生效的左栏模式：英文九键关了「左栏选字母」时 kLetters 当 kNone。
+    t9_panel_state::LeftPanelMode PanelMode() const;
 
     // ── 用户词典调频（对齐全键盘 Memorize 机制，2026-08-11）──
     // 通过组件池与主翻译器（script_translator）共享 Table/Prism/db：
@@ -339,15 +340,13 @@ private:
     // 由 Kotlin 在 full commit 时调用 MemorizeEntry/ForgetEntry 写入（UpdateEntry）。
     the<Dictionary> dict_;
     the<UserDictionary> user_dict_;
-    the<Dictionary> english_dict_;
-    the<UserDictionary> english_user_dict_;
-    // learned_context.h on nine keys (t9/learned_context, 2026-12-21, 待办 A128): the words of a commit are counted
-    // after the characters before them, as ScriptTranslator::LearnContextOfCommit does for the letter layouts (nine
-    // keys commit through MemorizeEntry, not through the translator's memory).
+    struct EnglishTable {
+        the<Dictionary> dictionary;
+        the<UserDictionary> user_dictionary;
+    };
+    EnglishTable bundled_english_;
+    EnglishTable imported_english_;
     bool context_learning_ = false;
-    // The app's text before the composition ("\x1e" + text; anything else: not known), read at each key while no
-    // candidate of the composition has been picked. The app appends each pick to the property for the keys still
-    // to decode, so it is not read again until the commit is learned or dropped.
     std::string commit_before_;
     void LearnContextOfCommit(const std::vector<T9CommitCapture>& capture);
     void MarkChangedFromOffered(T9CommitCapture* captured) const;

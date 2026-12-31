@@ -12,6 +12,7 @@ LeftPanelMode ResolveLeftPanelMode(bool has_script_translator,
                                    const std::string& explicit_mode) {
     if (explicit_mode == "pinyin") return LeftPanelMode::kPinyin;
     if (explicit_mode == "none") return LeftPanelMode::kNone;
+    if (explicit_mode == "letters") return LeftPanelMode::kLetters;
     // auto（默认）：按 translators 类型判定。拼音方案（script_translator）
     // 才有音节消歧概念；英文/词级预测方案（table_translator，如 melt_eng_t9）
     // 左栏拼音候选是错误信息且点击会污染输入，直接禁用。

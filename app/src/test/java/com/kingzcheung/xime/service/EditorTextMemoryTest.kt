@@ -2,9 +2,24 @@ package com.kingzcheung.xime.service
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class EditorTextMemoryTest {
+    @Test fun `typing a composing word keeps the learning boundary while moving the caret breaks it`() {
+        val memory = EditorTextMemory().apply { started(0, 0, enabled = true) }
+        memory.committed("good ", 1, accepted = true)
+        memory.selectionReported(5, 5, -1, -1)
+        val boundary = memory.wordBoundaryRevision()
+        memory.composingSet("4663", accepted = true)
+        memory.selectionReported(9, 9, 5, 9)
+        memory.committed("home", 1, accepted = true)
+        memory.selectionReported(9, 9, -1, -1)
+        assertEquals(boundary, memory.wordBoundaryRevision())
+        memory.selectionReported(2, 2, -1, -1)
+        assertNotEquals(boundary, memory.wordBoundaryRevision())
+    }
+
     /** 已经读过一次、宿主也回执过一次上屏位置的输入框：光标在 "前文你好" 后面（位置 4）。 */
     private fun confirmed(): EditorTextMemory = EditorTextMemory().apply {
         started(2, 2, enabled = true)

@@ -461,6 +461,16 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
 
     private var wordsFixJob: kotlinx.coroutines.Job? = null
 
+    private fun rankEnglishT9Pairs(input: String, state: CandidateState): CandidateState {
+        if (state.hasPrevPage || state.candidates.size < 2) return state
+        val previous = service.englishT9PairPreviousWord() ?: return state
+        val order = EnglishT9Pairs.order(input, previous, state.candidates, state.candidateActions) ?: return state
+        val rows = EnglishWordsCandidates.apply(
+            state.candidates, state.candidateComments, state.candidateActions, order, emptyList()
+        ) ?: return state
+        return state.copy(candidates = rows.texts, candidateComments = rows.comments, candidateActions = rows.actions)
+    }
+
     /**
      * 英文单词方案（Rime cyime_english）：补全按前一个词排、打的不是词时首选后面给改正词，规矩见 [EnglishWordsCandidates]，
      * 纠错和前后词表与直接上屏的英文同一份（AssociationService）。在后台算，算完候选栏还是这一帧才换。
@@ -659,7 +669,7 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             hasExpandedExtras = bar.hasExpandedExtras,
             // 候选词变换映射（全键盘 pluginActions / T9 平行 actions；过滤仅展开项后保留真实引擎序号）
             candidateActions = if (isT9Schema) t9CandidateActions else bar.actions
-        )
+        ).let { rankEnglishT9Pairs(inputText, it) }
         if (isAsciiMode != service.uiState.value.isAsciiMode) {
             FileLogger.i(XimeInputMethodService.TAG, "applyComposition: ascii ${service.uiState.value.isAsciiMode}->$isAsciiMode")
         }
@@ -826,7 +836,7 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
                 if (service.t9PartialSegments.isEmpty() && t9FilteredTexts.size == bar.texts.size &&
                     displayCandidates.size == bar.actions.size) bar.actions else emptyList()
             } else bar.actions
-        )
+        ).let { rankEnglishT9Pairs(result.inputText, it) }
         service.uiState.value = service.uiState.value.copy(isAsciiMode = isAsciiMode)
         scheduleWordsFixes(result.inputText, isAsciiMode, result.hasPrevPage)
         // 展开态时刷新跨页全量候选并重置页码（编码已变化）
@@ -857,16 +867,16 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
 
     private val schemaRefreshRevision = java.util.concurrent.atomic.AtomicLong()
 
-    internal fun updateSchemaName() {
+    internal fun updateSchemaName(confirmedSchemaId: String? = null) {
         val revision = schemaRefreshRevision.incrementAndGet()
         val context = service
         service.serviceScope.launch(Dispatchers.IO) {
             val page = service.keyboardViewModel.page.value
             val isHandwritingMode = (page.underlyingPage() as? com.kingzcheung.xime.keyboard.KeyboardPage.Main)?.type == com.kingzcheung.xime.keyboard.MainType.HANDWRITING
-            val engineSchemaId = service.rimeEngine.getCurrentSchema()
+            val engineSchemaId = confirmedSchemaId ?: service.rimeEngine.getCurrentSchema()
             // session 未就绪时 getCurrentSchema() 返回空串：用持久化方案兜底，
             // 避免空值覆盖已正确的 currentSchemaId/schemaName 导致键盘退化为全键盘
-            val currentSchemaId = when {
+            val currentSchemaId = confirmedSchemaId ?: when {
                 // 引擎已切到非手写方案时以引擎为准：键盘若仍停留手写页（部署期间
                 // fallback 的残留），钉死 handwriting 会让 UI 与引擎永久脱节，
                 // 表现为选完方案后键盘卡在手写页
@@ -1108,6 +1118,12 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             // 14 键打字时的邻键纠错（固定键位表，见 pinyin_14jian 的 cyime_merged_key_neighbors）跟「邻键纠错」走。
             add("_cyime_merged_neighbor_off" to !neighbor)
             add("_cyime_l_letter" to lLetter)
+            // 英文九键和九键字母串（自定义版，设置在「英文输入 › 英文九键」）。选项为真 = 关。
+            val t9 = com.kingzcheung.xime.settings.T9EnglishSettings
+            add("_cyime_t9_letters_off" to !t9.letterRail(service))
+            add("_cyime_t9_en_picks_off" to !t9.learnPicks(service))
+            add("_cyime_t9_letters_memory_off" to !t9.chineseT9Letters(service))
+            add("_cyime_t9_en_completion_off" to !SettingsPreferences.isDirectWordCompletionEnabled(service))
         }
         var changed = false
         for ((name, value) in options) {

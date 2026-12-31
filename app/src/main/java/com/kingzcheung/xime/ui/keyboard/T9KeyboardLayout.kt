@@ -606,6 +606,9 @@ private fun T9KeyboardContent(
 
     // 九键字母跟「键帽字母大小写」走，和 26/14 键同一条规则（用户 11-05：选小写九键仍是 ABC）。只改显示。
     val upperLetters = letterLabelsUppercase(LocalKeyboardInputPreferences.current, uiState.isAsciiMode, uiState.inputProfile)
+    // 英文九键（自定义版）：长按数字键总是弹出「大写 数字 小写」一排，不用另开设置。
+    val englishLetterMenu = uiState.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.ENGLISH
+    val englishT9 = uiState.currentSchemaId == com.kingzcheung.xime.settings.InputModes.ENGLISH_T9 && !uiState.isAsciiMode
     val density = LocalDensity.current
     val dragSpace = LocalKeyDragSpace.current
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
@@ -755,13 +758,19 @@ private fun T9KeyboardContent(
                 modifier = Modifier.fillMaxWidth().weight(1f),
             ) {
                 NineKeyButton(
-                    swipes = swipesFor("1"),
+                    swipes = swipesFor("1").let { swipes ->
+                        if (englishT9) swipes.copy(symbolInputText = null, onSwipeUp = { commitDirect("1") },
+                            swipeUpText = "1".takeIf { swipeHints.up },
+                            swipeUpKeyLabel = if (swipeHints.up && hintsActive) "1" else "")
+                        else swipes
+                    },
 
-                    digit = "1", letters = "分词", flickDigitLongPress = true, isTypingKey = true,
+                    digit = "1", letters = "分词", flickDigitLongPress = !englishT9, isTypingKey = !englishT9,
+                    followSymbolSwipeDirection = !englishT9,
                     ctrlShortcutLetter = com.kingzcheung.xime.keyboard.CtrlShortcuts.t9Letter('1'),
                     onSwipeStateChange = onSwipeStateChange,
                     onClick = {
-                        if (callbacks.onPreeditKeyInput?.invoke("1") != true)
+                        if (callbacks.onPreeditKeyInput?.invoke(if (englishT9) "'" else "1") != true)
                             controller.onDigitPressed("1", callbacks.onT9CommitIdleOne)
                     },
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
@@ -772,9 +781,9 @@ private fun T9KeyboardContent(
                 )
                 T9DigitKey(
                     swipes = swipesFor("2"),
-                    digit = "2", letters = "ABC", longPressItems = listOf("A", "B", "C"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect,
+                    digit = "2", letters = "ABC", longPressItems = listOf("A", "B", "C"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect, letterMenu = englishLetterMenu,
                     onClick = { if (callbacks.onPreeditKeyInput?.invoke("2") != true) controller.onDigitPressed("2") },
-                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter)) onKeyPress(letter) },
+                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter, always = englishLetterMenu)) onKeyPress(letter) },
                     onSwipeStateChange = onSwipeStateChange,
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
                     modifier = Modifier.weight(1f),
@@ -784,9 +793,9 @@ private fun T9KeyboardContent(
                 )
                 T9DigitKey(
                     swipes = swipesFor("3"),
-                    digit = "3", letters = "DEF", longPressItems = listOf("D", "E", "F"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect,
+                    digit = "3", letters = "DEF", longPressItems = listOf("D", "E", "F"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect, letterMenu = englishLetterMenu,
                     onClick = { if (callbacks.onPreeditKeyInput?.invoke("3") != true) controller.onDigitPressed("3") },
-                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter)) onKeyPress(letter) },
+                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter, always = englishLetterMenu)) onKeyPress(letter) },
                     onSwipeStateChange = onSwipeStateChange,
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
                     modifier = Modifier.weight(1f),
@@ -800,9 +809,9 @@ private fun T9KeyboardContent(
             ) {
                 T9DigitKey(
                     swipes = swipesFor("4"),
-                    digit = "4", letters = "GHI", longPressItems = listOf("G", "H", "I"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect,
+                    digit = "4", letters = "GHI", longPressItems = listOf("G", "H", "I"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect, letterMenu = englishLetterMenu,
                     onClick = { if (callbacks.onPreeditKeyInput?.invoke("4") != true) controller.onDigitPressed("4") },
-                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter)) onKeyPress(letter) },
+                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter, always = englishLetterMenu)) onKeyPress(letter) },
                     onSwipeStateChange = onSwipeStateChange,
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
                     modifier = Modifier.weight(1f),
@@ -812,9 +821,9 @@ private fun T9KeyboardContent(
                 )
                 T9DigitKey(
                     swipes = swipesFor("5"),
-                    digit = "5", letters = "JKL", longPressItems = listOf("J", "K", "L"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect,
+                    digit = "5", letters = "JKL", longPressItems = listOf("J", "K", "L"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect, letterMenu = englishLetterMenu,
                     onClick = { if (callbacks.onPreeditKeyInput?.invoke("5") != true) controller.onDigitPressed("5") },
-                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter)) onKeyPress(letter) },
+                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter, always = englishLetterMenu)) onKeyPress(letter) },
                     onSwipeStateChange = onSwipeStateChange,
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
                     modifier = Modifier.weight(1f),
@@ -824,9 +833,9 @@ private fun T9KeyboardContent(
                 )
                 T9DigitKey(
                     swipes = swipesFor("6"),
-                    digit = "6", letters = "MNO", longPressItems = listOf("M", "N", "O"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect,
+                    digit = "6", letters = "MNO", longPressItems = listOf("M", "N", "O"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect, letterMenu = englishLetterMenu,
                     onClick = { if (callbacks.onPreeditKeyInput?.invoke("6") != true) controller.onDigitPressed("6") },
-                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter)) onKeyPress(letter) },
+                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter, always = englishLetterMenu)) onKeyPress(letter) },
                     onSwipeStateChange = onSwipeStateChange,
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
                     modifier = Modifier.weight(1f),
@@ -840,9 +849,9 @@ private fun T9KeyboardContent(
             ) {
                 T9DigitKey(
                     swipes = swipesFor("7"),
-                    digit = "7", letters = "PQRS", longPressItems = listOf("P", "Q", "R", "S"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect,
+                    digit = "7", letters = "PQRS", longPressItems = listOf("P", "Q", "R", "S"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect, letterMenu = englishLetterMenu,
                     onClick = { if (callbacks.onPreeditKeyInput?.invoke("7") != true) controller.onDigitPressed("7") },
-                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter)) onKeyPress(letter) },
+                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter, always = englishLetterMenu)) onKeyPress(letter) },
                     onSwipeStateChange = onSwipeStateChange,
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
                     modifier = Modifier.weight(1f),
@@ -852,9 +861,9 @@ private fun T9KeyboardContent(
                 )
                 T9DigitKey(
                     swipes = swipesFor("8"),
-                    digit = "8", letters = "TUV", longPressItems = listOf("T", "U", "V"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect,
+                    digit = "8", letters = "TUV", longPressItems = listOf("T", "U", "V"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect, letterMenu = englishLetterMenu,
                     onClick = { if (callbacks.onPreeditKeyInput?.invoke("8") != true) controller.onDigitPressed("8") },
-                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter)) onKeyPress(letter) },
+                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter, always = englishLetterMenu)) onKeyPress(letter) },
                     onSwipeStateChange = onSwipeStateChange,
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
                     modifier = Modifier.weight(1f),
@@ -864,9 +873,9 @@ private fun T9KeyboardContent(
                 )
                 T9DigitKey(
                     swipes = swipesFor("9"),
-                    digit = "9", letters = "WXYZ", longPressItems = listOf("W", "X", "Y", "Z"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect,
+                    digit = "9", letters = "WXYZ", longPressItems = listOf("W", "X", "Y", "Z"), uppercaseLetters = upperLetters, onCommitDirect = commitDirect, letterMenu = englishLetterMenu,
                     onClick = { if (callbacks.onPreeditKeyInput?.invoke("9") != true) controller.onDigitPressed("9") },
-                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter)) onKeyPress(letter) },
+                    onLongPressSelect = { letter -> if (callbacks.onPreeditKeyInput?.invoke(letter) != true && !controller.onLetterFlicked(letter, always = englishLetterMenu)) onKeyPress(letter) },
                     onSwipeStateChange = onSwipeStateChange,
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
                     modifier = Modifier.weight(1f),
@@ -894,8 +903,7 @@ private fun T9KeyboardContent(
                     }
                 }
                 T9SpaceKey(
-                    // 12-17 起九键空格也写布局名（和 26 键、14 键、笔画同一个）：原来写死「拼音」，换布局闪示和关了淡出都看不出是哪个布局。
-                    schemaName = uiState.schemaName, isSttEnabled = uiState.isSttEnabled,
+                    schemaName = if (englishT9) "English" else uiState.schemaName, isSttEnabled = uiState.isSttEnabled,
                     voiceSticky = uiState.voiceSticky,
                     onSwipeUp = if (spaceUpZero && !typing) ({ commitDirect("0") }) else null,
                     // 开着就一直写 0 角标（打字时上滑不接，角标照旧在，和别的键角标一样不随状态闪）。
@@ -1032,10 +1040,50 @@ private fun T9ActionColumn(
         // 「空格上滑输入 0」开着时 0 在空格上滑，这个键一直是「→」（用户 11-22）：没有候选时点它光标右移、左右滑移光标。
         val arrowOnly = LocalKeyboardInputPreferences.current.t9SpaceSwipeUpZero && !nextCandidate
         val onCursorMove = LocalKeyboardInputActions.current.onCursorMove
+        // 英文九键（自定义版）：0 键换成 Shift，点一下首字母大写、再点锁定大写、再点关；0 改成在这个键上上滑。
+        // 设置「英文九键 › 0 键当大小写键」关了就照原样是 0 键。图标和 26 键的 Shift 同一套。
         val iconStyle = com.kingzcheung.xime.ui.theme.currentThemeLook()?.iconStyle
         val rightArrowVec = com.kingzcheung.xime.ui.theme.ThemeIcons.arrowRight(iconStyle)
             ?: Icons.AutoMirrored.Filled.KeyboardArrowRight
-        if (!mergeZero) NineKeyButton(
+        val shiftContext = androidx.compose.ui.platform.LocalContext.current
+        var shiftSetting by remember { mutableStateOf(com.kingzcheung.xime.settings.T9EnglishSettings.shiftKey(shiftContext)) }
+        androidx.compose.runtime.DisposableEffect(shiftContext) {
+            val prefs = com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(shiftContext)
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == com.kingzcheung.xime.settings.T9EnglishSettings.SHIFT_KEY)
+                    shiftSetting = com.kingzcheung.xime.settings.T9EnglishSettings.shiftKey(shiftContext)
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        val englishShift = shiftSetting &&
+            uiState.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.ENGLISH
+        androidx.compose.runtime.LaunchedEffect(englishShift) {
+            if (!englishShift) com.kingzcheung.xime.service.T9EnglishShift.state.intValue = com.kingzcheung.xime.service.T9EnglishShift.OFF
+        }
+        if (englishShift && !mergeZero) {
+            val shift = com.kingzcheung.xime.service.T9EnglishShift.state.intValue
+            val shiftMode = when (shift) {
+                com.kingzcheung.xime.service.T9EnglishShift.ONCE -> com.kingzcheung.xime.viewmodel.ShiftMode.SINGLE
+                com.kingzcheung.xime.service.T9EnglishShift.LOCK -> com.kingzcheung.xime.viewmodel.ShiftMode.CAPS
+                else -> com.kingzcheung.xime.viewmodel.ShiftMode.OFF
+            }
+            NineKeyButton(
+                isTypingKey = false,
+                digit = "", letters = "",
+                icon = rememberVectorPainter(ShiftKeyIcons.forMode(shiftMode)),
+                onClick = { com.kingzcheung.xime.service.T9EnglishShift.tap() },
+                backgroundColor = if (shift == com.kingzcheung.xime.service.T9EnglishShift.OFF) keyBackgroundColor
+                    else androidx.compose.ui.graphics.lerp(keyBackgroundColor, keyTextColor, 0.35f),
+                textColor = keyTextColor,
+                modifier = Modifier.weight(1f).testTag("t9-shift-key"),
+                onPress = { onKeyPressDown?.invoke("shift") },
+                onSwipeStateChange = onSwipeStateChange,
+                swipes = T9KeySwipes(onSwipeUp = { commitDirect("0") }, swipeUpText = "0", swipeUpKeyLabel = "0"),
+                shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
+                shadowShapeRadius = shadowShapeRadius,
+            )
+        } else if (!mergeZero) NineKeyButton(
             isTypingKey = !nextCandidate && !arrowOnly,
             digit = "", letters = if (nextCandidate) "下一项" else if (arrowOnly) "光标右移" else "0",
             icon = if (nextCandidate || arrowOnly) rememberVectorPainter(rightArrowVec) else null,
@@ -1211,6 +1259,8 @@ internal fun T9DigitKey(
     uppercaseLetters: Boolean = true,
     /** 直接上屏（不进拼音）：长按弹出排里选数字、大写字母时用。 */
     onCommitDirect: ((String) -> Unit)? = null,
+    /** 不看设置也弹字母排（英文九键，自定义版）。 */
+    letterMenu: Boolean = false,
 ) {
     val currentOnClick by rememberUpdatedState(onClick)
     val shownItems = remember(longPressItems, uppercaseLetters) { t9LetterLabels(longPressItems, uppercaseLetters) }
@@ -1269,7 +1319,7 @@ internal fun T9DigitKey(
         onPress = { currentOnPress?.invoke() },
         // 九键开启滑行或选了「滑动＋字母气泡」时弹「大写 数字 小写」一排（中间数字默认选中，松手触发）；
         // 仅未开滑行且选「长按输入」时按满出数字（withSymbolInput），「滑动输入」长按无动作；拂动模式长按出数字。
-        longPressItems = if (flick) shownItems else if (glideKeys != null || inputPreferences.letterLongPressMenu) menuItems else emptyList(),
+        longPressItems = if (flick) shownItems else if (glideKeys != null || inputPreferences.letterLongPressMenu || letterMenu) menuItems else emptyList(),
         longPressCenterItems = if (flick) emptyList() else listOf(digit),
         // 照参照图数字居中、大写在左、小写在右，不按左右半边翻转。
         longPressFixedOrder = !flick,
@@ -1453,6 +1503,7 @@ internal fun NineKeyButton(
     /** 按住 !@# 当 Ctrl 时这个键代表的字母（1 键 = W 关闭）。 */
     ctrlShortcutLetter: Char? = null,
     isTypingKey: Boolean = false,
+    followSymbolSwipeDirection: Boolean = true,
 ) {
     val prefs = LocalKeyboardInputPreferences.current
     val digitLongPress = swipes.onSwipeUp.takeIf {
@@ -1491,6 +1542,7 @@ internal fun NineKeyButton(
         swipeDownText = swipes.swipeDownText,
         swipeUpKeyLabel = swipes.swipeUpKeyLabel,
         swipeDownKeyLabel = swipes.swipeDownKeyLabel,
+        followSymbolSwipeDirection = followSymbolSwipeDirection,
         onSwipe = swipes.onSwipeUp?.let { handler -> { _: String -> handler() } },
         onSwipeDown = swipes.onSwipeDown?.let { handler -> { _: String -> handler() } },
         shadowEnabled = shadowEnabled,
@@ -1522,6 +1574,9 @@ internal fun ResetKey(
     shadowElevation: Dp = 1.dp,
     shadowShapeRadius: Dp = 8.dp,
     compactMode: Boolean = false,
+    /** 英文九键里这个键是 Shift（自定义版）：换图标和提示字。 */
+    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.Refresh,
+    label: String = "重输",
 ) {
     var keyDown by remember { mutableStateOf(false) }
     val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
@@ -1551,7 +1606,7 @@ internal fun ResetKey(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .screenReaderKey("重输") { currentOnPress?.invoke(); currentOnClick(); currentOnRelease?.invoke() }
+            .screenReaderKey(label) { currentOnPress?.invoke(); currentOnClick(); currentOnRelease?.invoke() }
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     keyDown = true
@@ -1576,11 +1631,11 @@ internal fun ResetKey(
         val backspaceIconSize = keyIconSizeDp(maxWidth.value, maxHeight.value)
         val hintOffset = KeyboardKeyMetrics.hintOffsetDp(maxHeight.value, hintSize, density.fontScale, contentScale)
         val iconStyle = com.kingzcheung.xime.ui.theme.currentThemeLook()?.iconStyle
-        val themedRefresh = com.kingzcheung.xime.ui.theme.ThemeIcons.refresh(iconStyle)
+        val themedRefresh = com.kingzcheung.xime.ui.theme.ThemeIcons.refresh(iconStyle).takeIf { icon == Icons.Default.Refresh }
         val refreshScale = if (themedRefresh != null) 1f else ResetIconGlyphScale
         Icon(
-            imageVector = themedRefresh ?: Icons.Default.Refresh,
-            contentDescription = "重输",
+            imageVector = themedRefresh ?: icon,
+            contentDescription = label,
             tint = textColor,
             modifier = Modifier.size((backspaceIconSize * refreshScale).dp)
         )
@@ -1589,7 +1644,7 @@ internal fun ResetKey(
         if (!compactMode && !LocalKeyboardInputPreferences.current.hideFunctionKeyHints &&
             KeyboardKeyMetrics.hintClearsIcon(hintOffset, hintSize, density.fontScale, backspaceIconSize)) {
             Text(
-                text = "重输",
+                text = label,
                 color = keyHintColor(textColor, frostedGlass, 0.5f, LocalKeyboardInputPreferences.current.cornerHintOpacity),
                 fontSize = hintSize.sp,
                 lineHeight = (hintSize * 1.2f).sp,

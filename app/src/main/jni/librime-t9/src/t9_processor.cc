@@ -121,19 +121,22 @@ T9Processor::T9Processor(const Ticket& ticket) : Processor(ticket) {
             if (context_learning_) user_dict_->set_context_learning(true);
         }
     }
-    if (auto dictionary = Dictionary::Require("dictionary")) {
-        english_dict_.reset(dictionary->Create(Ticket(engine_, "t9_english")));
-        if (english_dict_) english_dict_->Load();
-    }
-    if (english_dict_ && english_dict_->loaded()) {
-        if (auto dictionary = UserDictionary::Require("user_dictionary")) {
-            english_user_dict_.reset(dictionary->Create(Ticket(engine_, "t9_english")));
-            if (english_user_dict_) {
-                english_user_dict_->Load();
-                english_user_dict_->Attach(english_dict_->primary_table(), english_dict_->prism());
-            }
+    auto load_english = [&](const char* name_space, EnglishTable& table) {
+        const Ticket ticket(engine_, name_space);
+        if (auto dictionary = Dictionary::Require("dictionary"))
+            table.dictionary.reset(dictionary->Create(ticket));
+        if (!table.dictionary || !table.dictionary->Load()) return;
+        if (auto factory = UserDictionary::Require("user_dictionary"))
+            table.user_dictionary.reset(factory->Create(ticket));
+        if (table.user_dictionary) {
+            table.user_dictionary->Load();
+            table.user_dictionary->Attach(table.dictionary->primary_table(), table.dictionary->prism());
         }
-    }
+    };
+    load_english("t9_english", bundled_english_);
+    std::string imported_dictionary;
+    if (engine_->schema()->config()->GetString("cyime_cells_en/dictionary", &imported_dictionary))
+        load_english("cyime_cells_en", imported_english_);
     T9LOG("T9Processor created (integrated T1-T6), manual_delimiter='%c', leftPanelMode=%d, userDict=%s",
           manual_delimiter_, static_cast<int>(left_panel_mode_),
           (user_dict_ && user_dict_->loaded()) ? "on" : "off");
@@ -283,9 +286,11 @@ ProcessResult T9Processor::HandleSeparatorKey() {
     input_buffer_.separator_positions.push_back(new_pos);
     undo_model_.SeparatorPressed(new_pos);  // 段模型双写（kSeparator op，回退按位置删除）
     // 锁定左侧面板为第一个分隔符前的数字段，后续按键不刷新左侧候选区
-    separator_consumed_digits_ = input_buffer_.digit_sequence.substr(
-        0, input_buffer_.separator_position());
-    left_column_locked_ = true;
+    if (left_panel_mode_ != t9_panel_state::LeftPanelMode::kLetters) {
+        separator_consumed_digits_ = input_buffer_.digit_sequence.substr(
+            0, input_buffer_.separator_position());
+        left_column_locked_ = true;
+    }
     // 通过 SendToRime 同步到 RIME 引擎，ToRimeInputString 会在所有 separator_positions 插入分隔符
     SendToRime();
 
@@ -373,7 +378,7 @@ ProcessResult T9Processor::HandleBackspace() {
 void T9Processor::SelectPinyinDirect(const std::string& pinyin, int digit_length) {
     // 英文/词级预测方案（kNone）：左侧无音节候选，左选点击是无效操作。
     // 防御性 no-op——UI 在 kNone 时本就不渲染左栏候选，此处兜底防旧状态误触。
-    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kNone) {
+    if (PanelMode() == t9_panel_state::LeftPanelMode::kNone) {
         T9LOG("SelectPinyinDirect: left panel disabled (word-based schema), ignore '%s'",
               pinyin.c_str());
         return;
@@ -431,7 +436,8 @@ void T9Processor::HandleLeftSelectChoice(const SyllableOption& option) {
     }
 
     left_column_locked_ = false;
-    input_buffer_.separator_positions.clear();  // 左选后清除分隔符
+    if (left_panel_mode_ != t9_panel_state::LeftPanelMode::kLetters)
+        input_buffer_.separator_positions.clear();  // 中文分词符左选后消耗；英文撇号继续参与拼写
     last_rime_input_.clear();
     SendToRime();
     T9LOG("HandleLeftSelectChoice: '%s'(%d), buf='%s'",
@@ -477,7 +483,8 @@ void T9Processor::HandleSelectionReplacementChoice(const SyllableOption& option)
     if (!remaining.empty()) {
         last_choice_consumed_digits_ = new_consumed;
     }
-    input_buffer_.separator_positions.clear();  // 替换选择后清除分隔符
+    if (left_panel_mode_ != t9_panel_state::LeftPanelMode::kLetters)
+        input_buffer_.separator_positions.clear();
     last_rime_input_.clear();
     SendToRime();
     T9LOG("HandleSelectionReplacement: '%s'(%d), buf='%s'",
@@ -491,16 +498,16 @@ void T9Processor::HandleSelectionReplacementChoice(const SyllableOption& option)
 
 bool T9Processor::SelectCandidate(const std::string& candidate_pinyin,
                                    const std::string& candidate_text,
-                                   int candidate_text_length) {
+                                   int candidate_text_length, bool explicitly_selected) {
     if (candidate_pinyin.empty()) {
         // 表情按它对应的那个词的读音用掉数字，剩下的接着选。
         if (const auto source = PartialSource(candidate_text)) {
             const int length = static_cast<int>(std::count_if(source->text.begin(), source->text.end(),
                 [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
-            return ChooseWord(source->reading, source->text, length, source->text == candidate_text);
+            return ChooseWord(source->reading, source->text, length, source->text == candidate_text, explicitly_selected);
         }
     }
-    return ChooseWord(ReadingOf(candidate_pinyin, candidate_text), candidate_text, candidate_text_length, true);
+    return ChooseWord(ReadingOf(candidate_pinyin, candidate_text), candidate_text, candidate_text_length, true, explicitly_selected);
 }
 
 std::string T9Processor::ReadingOf(const std::string& shown, const std::string& text) const {
@@ -545,7 +552,7 @@ std::optional<T9Processor::SourceWord> T9Processor::PartialSource(const std::str
 
 bool T9Processor::ChooseWord(const std::string& candidate_pinyin,
                              const std::string& candidate_text,
-                             int candidate_text_length, bool learn) {
+                             int candidate_text_length, bool learn, bool explicitly_selected) {
     // ── 诊断日志：入口状态 ──
     T9_SCOPED_TIMER_TAG("T9Processor", "SelectCandidate");
     T9_PERF_SCOPED_TIMER("[T9] SelectCandidate");
@@ -573,7 +580,7 @@ bool T9Processor::ChooseWord(const std::string& candidate_pinyin,
 
     if (input_buffer_.is_empty()) {
         // 整句拂动：字母直接在 RIME input 里，选第一段不能当整句上屏（用户 11-03）。
-        if (auto letters = SelectLetterCandidate(candidate_pinyin, candidate_text)) return *letters;
+        if (auto letters = SelectLetterCandidate(candidate_pinyin, candidate_text, explicitly_selected)) return *letters;
         T9LOG(">> SelectCandidate: buffer empty → return true");
         return true;
     }
@@ -625,6 +632,7 @@ bool T9Processor::ChooseWord(const std::string& candidate_pinyin,
           !input_buffer_.selections.empty() ? 1 : 0);
     // One capture per selected segment, even when its code is unavailable, so undo
     // always removes the matching selection. Missing codes must not be guessed.
+    captured.explicitly_selected = explicitly_selected;
     MarkChangedFromOffered(&captured);
     undo_model_.PushCommitCapture(captured);
     pending_fullcommit_capture_.reset();
@@ -833,6 +841,16 @@ T9SyllableCode T9Processor::FindPhraseCode(
     return {};
 }
 
+// 英文九键左栏选字母（自定义版）：设置里关掉时（选项 _cyime_t9_letters_off）左栏和英文方案原来一样只列标点。
+// 长按选字母（FixLetter）不受影响。
+t9_panel_state::LeftPanelMode T9Processor::PanelMode() const {
+    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kLetters && engine_ && engine_->context() &&
+        engine_->context()->get_option("_cyime_t9_letters_off")) {
+        return t9_panel_state::LeftPanelMode::kNone;
+    }
+    return left_panel_mode_;
+}
+
 // 无痕（用户开关或敏感输入框）：不写用户词典；撤销与捕获清理照常进行，只是跳过落盘。
 static bool IncognitoActive(Engine* engine) {
     return engine && engine->context() && engine->context()->get_option("_cyime_incognito");
@@ -936,8 +954,37 @@ bool T9Processor::KeepsLetterConstraint(int pos, char letter) const {
 bool T9Processor::FixLetter(char letter) {
     if (letter >= 'A' && letter <= 'Z') letter = static_cast<char>(letter - 'A' + 'a');
     if (letter < 'a' || letter > 'z') return false;
-    if (input_buffer_.is_empty() || state_machine_.is_idle()) return false;
     const char digit = kDigitOfLetter[letter - 'a'];
+    // 英文九键：没在打字时长按选字母也走这里，作为第一个键并定成这个字母。
+    if (left_panel_mode_ != t9_panel_state::LeftPanelMode::kLetters &&
+        (input_buffer_.is_empty() || state_machine_.is_idle())) return false;
+    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kLetters) {
+        // 英文九键（自定义版）：长按选的字母要进输入，不只是一个数字键。左栏点字母只能从左往右定，
+        // 前面还没定的键先照当前首选的字母定下来（首选对不上的位置用键上第一个字母），再加这个键并定成所选字母。
+        const std::string pending = input_buffer_.unassigned();
+        std::string guide;
+        if (!pending.empty()) {
+            if (auto cand = engine_->context()->GetSelectedCandidate()) {
+                for (char c : cand->text()) {
+                    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+                    if (c >= 'a' && c <= 'z') guide += c;
+                }
+            }
+        }
+        static const char* const kKeyLetters[10] = {"", "", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"};
+        const size_t done = input_buffer_.selections.size();
+        for (size_t i = 0; i < pending.size(); ++i) {
+            const char d = pending[i];
+            if (d < '2' || d > '9') return false;
+            char pick = kKeyLetters[d - '0'][0];
+            if (done + i < guide.size() && kDigitOfLetter[guide[done + i] - 'a'] == d) pick = guide[done + i];
+            SelectPinyinDirect(std::string(1, pick), 1);
+        }
+        HandleDigitKey(digit);
+        SelectPinyinDirect(std::string(1, letter), 1);
+        T9LOG(">> FixLetter(letters): '%c' after %zu pending keys", letter, pending.size());
+        return true;
+    }
     HandleDigitKey(digit);
     const int pos = static_cast<int>(input_buffer_.digit_sequence.size()) - 1;
     if (KeepsLetterConstraint(pos, letter)) letter_constraints_[pos] = letter;
@@ -946,7 +993,8 @@ bool T9Processor::FixLetter(char letter) {
 }
 
 std::optional<bool> T9Processor::SelectLetterCandidate(const std::string& candidate_pinyin,
-                                                       const std::string& candidate_text) {
+                                                       const std::string& candidate_text,
+                                                       bool explicitly_selected) {
     Context* ctx = engine_->context();
     const std::string input = ctx ? ctx->input() : std::string();
     if (input.empty()) return std::nullopt;
@@ -964,6 +1012,7 @@ std::optional<bool> T9Processor::SelectLetterCandidate(const std::string& candid
     while (rest < input.size() && (input[rest] == manual_delimiter_ || input[rest] == ' ' || input[rest] == '\''))
         ++rest;
     // 每段一条调频捕获，整句选完后和数字串一样整句记忆（MemorizeEntry）。
+    captured.explicitly_selected = explicitly_selected;
     MarkChangedFromOffered(&captured);
     undo_model_.PushCommitCapture(captured);
     pending_fullcommit_capture_.reset();
@@ -1161,11 +1210,16 @@ bool T9Processor::MemorizeEntry(const std::string& text,
         std::string captured_text;
         for (const auto& part : *capture) captured_text += part.text;
         if (captured_text != text) return false;
+        auto english_user_dict = [&](const T9CommitCapture& part) {
+            const auto& table = part.imported_english ? imported_english_ : bundled_english_;
+            return table.user_dictionary.get();
+        };
         // Validate the entire accepted commit before any dictionary write.
         for (const auto& part : *capture) {
             if (!part.valid()) return false;
-            if (!part.table_code.empty() && (!english_user_dict_ ||
-                !english_user_dict_->loaded() || english_user_dict_->readonly())) return false;
+            if (part.table_code.empty()) continue;
+            auto* dictionary = english_user_dict(part);
+            if (!dictionary || !dictionary->loaded() || dictionary->readonly()) return false;
         }
         // One commit, so that 「删掉刚打的词不学习」 can take all of it back (UserDictionary::Unlearn).
         const bool one_commit = !IncognitoActive(engine_) && user_dict_ && user_dict_->loaded() &&
@@ -1174,9 +1228,25 @@ bool T9Processor::MemorizeEntry(const std::string& text,
         bool result = true;
         std::string chinese_text;
         Code chinese_code;
+        constexpr size_t kMaxSelectedPhraseSyllables = 6;
+        std::set<std::pair<std::string, T9SyllableCode>> selected_phrases;
+        std::string single_text;
+        T9SyllableCode single_code;
+        auto flush_singles = [&] {
+            if (single_code.size() >= 2 && single_code.size() <= kMaxSelectedPhraseSyllables)
+                selected_phrases.emplace(single_text, single_code);
+            single_text.clear();
+            single_code.clear();
+        };
         auto flush_chinese = [&] {
             if (chinese_text.empty()) return;
+            flush_singles();
             result = WriteDictEntry(chinese_text, chinese_code, 1) && result;
+            // The whole Chinese run was already learned above.
+            selected_phrases.erase({chinese_text, T9SyllableCode(chinese_code.begin(), chinese_code.end())});
+            for (const auto& [phrase, code] : selected_phrases)
+                result = WriteDictEntry(phrase, Code(code.begin(), code.end()), 1) && result;
+            selected_phrases.clear();
             chinese_text.clear();
             chinese_code.clear();
         };
@@ -1184,14 +1254,25 @@ bool T9Processor::MemorizeEntry(const std::string& text,
             if (part.table_code.empty()) {
                 chinese_text += part.text;
                 chinese_code.insert(chinese_code.end(), part.code.begin(), part.code.end());
+                if (part.explicitly_selected && part.code.size() == 1) {
+                    selected_phrases.emplace(part.text, part.code);
+                    // Adjacent explicit characters can also spell a new phrase.
+                    single_text += part.text;
+                    single_code.push_back(part.code.front());
+                } else {
+                    flush_singles();
+                    if (part.explicitly_selected && part.code.size() <= kMaxSelectedPhraseSyllables)
+                        selected_phrases.emplace(part.text, part.code);
+                }
             } else {
                 flush_chinese();
                 DictEntry entry;
                 entry.text = part.text;
                 entry.custom_code = part.table_code;
                 if (IncognitoActive(engine_)) continue;
-                english_user_dict_->Load();
-                result = english_user_dict_->UpdateEntry(entry, 1) && result;
+                auto* dictionary = english_user_dict(part);
+                dictionary->Load();
+                result = dictionary->UpdateEntry(entry, 1) && result;
             }
         }
         flush_chinese();
@@ -1320,15 +1401,22 @@ int T9Processor::QueryRimeConsumedDigits(
             // them into the Chinese script user dictionary.
             if (capture && (genuine->type() == "table" || genuine->type() == "user_table")) {
                 auto phrase = As<Phrase>(genuine);
-                if (phrase && phrase->language() && english_dict_ && english_dict_->loaded() &&
-                    phrase->language()->name() == english_dict_->name()) {
-                    std::string code = phrase->entry().custom_code;
-                    if (code.empty()) {
-                        vector<string> syllables;
-                        if (english_dict_->Decode(phrase->code(), &syllables))
-                            for (const auto& syllable : syllables) code += syllable + " ";
+                if (phrase && phrase->language()) {
+                    const auto& name = phrase->language()->name();
+                    auto matches = [&](const EnglishTable& table) {
+                        return table.dictionary && table.dictionary->loaded() && table.dictionary->name() == name;
+                    };
+                    const bool imported = matches(imported_english_);
+                    const auto* table = imported ? &imported_english_ : matches(bundled_english_) ? &bundled_english_ : nullptr;
+                    if (table) {
+                        std::string code = phrase->entry().custom_code;
+                        if (code.empty()) {
+                            vector<string> syllables;
+                            if (table->dictionary->Decode(phrase->code(), &syllables))
+                                for (const auto& syllable : syllables) code += syllable + " ";
+                        }
+                        if (!code.empty()) *capture = {phrase->text(), {}, code, imported};
                     }
-                    if (!code.empty()) *capture = {phrase->text(), {}, code};
                 }
             } else if (capture) {
                 if (auto phrase = As<Phrase>(genuine)) {
@@ -1513,8 +1601,14 @@ void T9Processor::SendToRime() {
     // 直接使用最原始的 digit_sequence。这是用户输入过程中最高频的路径。
     // 修复（2026-08-06）：分隔符越界位置钳制到末尾（与 ToBuffer 一致），
     // 消除"分隔符存在但越界 → 退化发送无分隔符序列"的边界分支。
-    if (input_buffer_.selections.empty() && input_buffer_.consumed_count == 0) {
+    const bool english_apostrophe = left_panel_mode_ == t9_panel_state::LeftPanelMode::kLetters &&
+        !input_buffer_.separator_positions.empty();
+    if (english_apostrophe || (input_buffer_.selections.empty() && input_buffer_.consumed_count == 0)) {
         std::string raw_input = input_buffer_.digit_sequence;
+        if (english_apostrophe) {
+            // 英文左选每次定一个字母，替换数字不改变撇号的位置。
+            raw_input.replace(0, input_buffer_.consumed_count, input_buffer_.selected_pinyin());
+        }
         if (!input_buffer_.separator_positions.empty()) {
             int len = static_cast<int>(raw_input.size());
             // 从后往前插入，避免位置偏移
@@ -1688,8 +1782,16 @@ std::string T9Processor::GetRemainingDigits() const {
 void T9Processor::GetFirstSyllableOptions(const std::string& digits, int max_results,
                                            std::vector<std::string>& out) const {
     // 英文/词级预测方案（kNone）：不生成拼音音节候选（Kotlin firstOptions 为空）。
-    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kNone) {
+    if (PanelMode() == t9_panel_state::LeftPanelMode::kNone) {
         out.clear();
+        return;
+    }
+    if (PanelMode() == t9_panel_state::LeftPanelMode::kLetters) {
+        // 英文九键（自定义版）：只列第一个键上的字母，每个占一位（"g|1"）。
+        static const char* const kKeyLetters[10] = {"", "", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"};
+        out.clear();
+        if (digits.empty() || digits[0] < '2' || digits[0] > '9') return;
+        for (const char* l = kKeyLetters[digits[0] - '0']; *l; ++l) out.push_back(std::string(1, *l) + "|1");
         return;
     }
     t9_panel_state::GetFirstSyllableOptions(digits, max_results, out);
@@ -1710,7 +1812,7 @@ int T9Processor::GetAndConsumeUndoneRightCommitCount() {
 void T9Processor::GetLeftPanelState(LeftPanelStateData& out) const {
     // 英文/词级预测方案（kNone）：左栏直接空闲（Kotlin 落到 "，。？！" 空闲态），
     // 不展示拼音音节候选。
-    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kNone) {
+    if (PanelMode() == t9_panel_state::LeftPanelMode::kNone) {
         out = LeftPanelStateData();  // 默认构造：kIdle + 全空
         return;
     }
@@ -1720,7 +1822,7 @@ void T9Processor::GetLeftPanelState(LeftPanelStateData& out) const {
 }
 
 std::string T9Processor::GetLeftPanelState() const {
-    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kNone) {
+    if (PanelMode() == t9_panel_state::LeftPanelMode::kNone) {
         return "IDLE;;;;;0";
     }
     T9PanelStateContext ctx(input_buffer_, state_machine_,
@@ -1753,7 +1855,7 @@ void T9Processor::ReplaceFullPinyin(const std::string& pinyin) {
 }
 
 bool T9Processor::ReplaceEditableSuffix(const std::string& pinyin) {
-    if (left_panel_mode_ == t9_panel_state::LeftPanelMode::kNone ||
+    if (PanelMode() == t9_panel_state::LeftPanelMode::kNone ||
         !undo_model_.ReplaceEditableSuffix(pinyin)) return false;
     input_buffer_ = undo_model_.ToBuffer();
     original_digit_sequence_ = input_buffer_.digit_sequence;

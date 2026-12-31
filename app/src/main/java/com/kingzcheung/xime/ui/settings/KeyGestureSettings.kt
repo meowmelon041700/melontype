@@ -305,7 +305,7 @@ private fun NoGestureSection(scope: String?, typesBySwipe: Boolean) {
 /** 「键上手势」每项下面那行：写清在这个键盘上做什么。 */
 private fun KeySlide.gestureSubtitle(keyboard: SlideKeyboard): String = when (this) {
     KeySlide.CORNER -> "关掉后键上不画角标，滑动、长按都不出角标"
-    KeySlide.KEY_LETTERS -> if (keyboard == SlideKeyboard.T9) "上下左右滑出这个键的字母，数字改为长按"
+    KeySlide.KEY_LETTERS -> if (keyboard == SlideKeyboard.T9 || keyboard == SlideKeyboard.ENGLISH_T9) "上下左右滑出这个键的字母，数字改为长按"
         else "左右滑出双字母键的左边、右边字母"
     KeySlide.GLIDE -> "手指连着划过几个字母打出整个词"
     KeySlide.STROKE -> "打拼音时在键上划横竖撇点折筛字"
@@ -346,7 +346,7 @@ private fun KeyboardPicker(compact: Boolean, selected: SlideKeyboard, more: Stri
                         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
                         KeyboardRowsIcon(when (kb) {
                             SlideKeyboard.MERGED -> listOf(5, 5, 4)
-                            SlideKeyboard.T9 -> listOf(3, 3, 3)
+                            SlideKeyboard.T9, SlideKeyboard.ENGLISH_T9 -> listOf(3, 3, 3)
                             else -> listOf(10, 9, 7)
                         }, globe = isMore, color = color, behind = scheme.surfaceContainerLow, modifier = Modifier.size(40.dp, 25.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -393,7 +393,7 @@ internal fun KeyboardInputPreferences.cornerOccupier(keyboard: SlideKeyboard): K
     return when {
         KeySlide.GLIDE in set -> KeySlide.GLIDE
         KeySlide.HANDWRITING in set -> KeySlide.HANDWRITING
-        keyboard == SlideKeyboard.T9 && KeySlide.KEY_LETTERS in set -> KeySlide.KEY_LETTERS
+        (keyboard == SlideKeyboard.T9 || keyboard == SlideKeyboard.ENGLISH_T9) && KeySlide.KEY_LETTERS in set -> KeySlide.KEY_LETTERS
         else -> null
     }
 }

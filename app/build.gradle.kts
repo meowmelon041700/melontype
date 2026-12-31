@@ -133,6 +133,8 @@ android {
         // applicationId 使用 CyIME 自己的包名，namespace 保留 com.kingzcheung.xime，
         // 以便继续跟踪上游、避免大规模移动源码目录。
         applicationId = "com.cyletix.cyime"
+        // 输入法服务的名字（清单里仍是字面量，见 AndroidManifest 注释）；自定义版调试包另起名字。
+        manifestPlaceholders["imeLabel"] = "CyIME"
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
         // 按发布批次定号：兼容修复升 PATCH，兼容功能升 MINOR 并归零 PATCH。
@@ -199,6 +201,9 @@ android {
 
     buildTypes {
         debug {
+            // 自定义版：调试包换包名（com.cyletix.cyime.melon），和手机上的原版 CyIME 并存，互不覆盖数据。
+            applicationIdSuffix = ".melon"
+            manifestPlaceholders["imeLabel"] = "CyIME Melon"
             // 本地有正式密钥时沿用它，debug/release 都能覆盖原应用，避免卸载丢数据。
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
@@ -225,6 +230,14 @@ android {
             initWith(getByName("release"))
             // :plugin-core 等 library 模块只有 debug/release，offline 变体回落到 release。
             matchingFallbacks += listOf("release")
+        }
+        // 自定义版的正式包（Build APK (arm64) 流程打）：和 release 一样优化，签名用仓库密钥里的固定密钥，
+        // 换包名、改名字，和手机上的原版 CyIME 并存；名字在 src/melon/res。
+        create("melon") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            applicationIdSuffix = ".melon"
+            manifestPlaceholders["imeLabel"] = "CyIME Melon"
         }
     }
     compileOptions {

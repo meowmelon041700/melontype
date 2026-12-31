@@ -311,9 +311,9 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
             if (inputSession.initialized) it.refreshAfterPreeditEdit()
         }
         callbacks.onT9RefreshAfterPreeditEdit = { controller.refreshAfterPreeditEdit() }
-        callbacks.onT9RightCandidateWillBeSelected = { pinyin, text, textLength, revision ->
+        callbacks.onT9RightCandidateWillBeSelected = { pinyin, text, textLength, revision, fromTap ->
             if (pinyin.isNullOrBlank()) controller.onRightCandidateSelectedByDirectCommit(text, textLength, revision)
-            else controller.onRightCandidateSelected(pinyin, text, textLength, revision)
+            else controller.onRightCandidateSelected(pinyin, text, textLength, revision, fromTap)
         }
         callbacks.onT9ForceSendToRime = { controller.refreshRemainingInput() }
         callbacks.onT9RunLiteralInput = { controller.enqueueLiteralInput(it) }
@@ -467,10 +467,10 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
                 Triple(KeyboardViewState.Handwriting, KeyboardPage.Main(MainType.HANDWRITING), KeyboardLayoutState.Chinese)
             }
             is KeyboardDispatchAction.AsciiModeChanged -> {
-                if (hasTemporaryHandwriting || current is KeyboardViewState.Overlay) {
+                if (!action.openMain && (hasTemporaryHandwriting || current is KeyboardViewState.Overlay)) {
                     FileLogger.i("XimeKeyboard", "AsciiModeChanged skipped: current=$current (overlay)")
                     Triple(current, _page.value, _keyboardState.value)
-                } else if (current is KeyboardViewState.NumberPanel || current is KeyboardViewState.CommonSymbolPanel) {
+                } else if (!action.openMain && (current is KeyboardViewState.NumberPanel || current is KeyboardViewState.CommonSymbolPanel)) {
                     FileLogger.i("XimeKeyboard", "AsciiModeChanged skipped: current=$current (panel)")
                     Triple(current, _page.value, _keyboardState.value)
                 } else if (!action.isAsciiMode && isHandwritingSchema(action.schemaId)) {

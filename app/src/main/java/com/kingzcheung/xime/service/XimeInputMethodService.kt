@@ -1814,7 +1814,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.JAPANESE_KANJI_KEY,
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.KOREAN_HANJA_KEY,
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.CANTONESE_CHARACTERS_KEY,
-                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.MIXED_INPUT_KEY -> inputCommands.submit {
+                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.MIXED_INPUT_KEY,
+                com.kingzcheung.xime.settings.T9EnglishSettings.LETTER_RAIL_KEY,
+                com.kingzcheung.xime.settings.T9EnglishSettings.LEARN_PICKS_KEY,
+                com.kingzcheung.xime.settings.T9EnglishSettings.CHINESE_T9_LETTERS_KEY -> inputCommands.submit {
                     if (sessionController.applyCandidateOptions(persist = true)) {
                         withContext(Dispatchers.Main) { keyRouter.refreshRemadeMenu() }
                     }
@@ -1863,7 +1866,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 ENGLISH_SENTENCE_CAPS -> refreshAutoCaps(clearSuppression = true)
                 SettingsPreferences.KEY_DIRECT_COMPLETION, EnglishPhrases.PREF_KEY,
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_CAPITAL_I_KEY,
-                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_TYPO_CORRECTION_KEY -> keyRouter.refreshDirectWordCompletion()
+                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_TYPO_CORRECTION_KEY -> {
+                    keyRouter.refreshDirectWordCompletion()
+                    // 「英文补全建议」也管英文九键的补全（引擎选项 _cyime_t9_en_completion_off）。
+                    if (key == SettingsPreferences.KEY_DIRECT_COMPLETION) inputCommands.submit {
+                        if (sessionController.applyCandidateOptions(persist = true)) withContext(Dispatchers.Main) { updateUI() }
+                    }
+                }
                 SettingsPreferences.KEY_SMART_PREDICTION_ENABLED -> {
                     onPredictionSettingChanged()
                     keyRouter.refreshDirectWordCompletion()
@@ -3779,6 +3788,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     pin = com.kingzcheung.xime.ui.keyboard.pinChoice(callbacks, cand, word),
                                     parts = parts,
                                     tones = tones,
+                                    onHide = com.kingzcheung.xime.ui.keyboard.t9CandidateHideAction(
+                                        callbacks, state.currentSchemaId, cand, targetIdx, false),
                                 ) {
                                     if (!callbacks.isCandidateSnapshotCurrent(cand)) {
                                         android.widget.Toast.makeText(this@XimeInputMethodService, "选词状态已变化，请重试", android.widget.Toast.LENGTH_SHORT).show()
@@ -3948,6 +3959,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     onCancel = dismissMenu,
                                     onConfirm = { dismissMenu(); pending.onConfirm() },
                                     pinned = pending.pin?.pinned,
+                                    onHide = pending.onHide?.let { hide -> { dismissMenu(); hide() } },
                                     onPin = { dismissMenu(); pending.pin?.apply?.invoke() },
                                     pinnedPlace = pending.pin?.pinnedPlace ?: 0,
                                     placeHere = pending.pin?.placeHere ?: 0,
@@ -5862,6 +5874,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             directBootInputView?.updateEditorInfo(attribute)
             return
         }
+        englishT9PairHistory.clear()
         endGlidePreview()
         super.onStartInput(attribute, restarting)
         keyRouter.selectedEnglishCompletion.clear()
@@ -6403,8 +6416,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             inlineComposition.restoreLostSpan(currentInputConnection, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         else null
         schemaController.observeEditorSelection(newSelStart, newSelEnd)
-        if (restored == null && caretLeftInlineComposition(newSelStart, newSelEnd, candidatesStart, candidatesEnd))
+        if (restored == null && caretLeftInlineComposition(newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
+            englishT9PairHistory.clear()
             keyRouter.finishCompositionAfterCaretLeft()
+        }
         // 翻译栏拿着输入时用户点了应用输入框（光标变了，不是译文写出来的）：输入回到应用。
         // 输入框被应用清空（点了发送）不算：接着在栏里打下一句，上一句译完的原文从栏里清掉（#851）。
         if (liveToolBar.userMovedHostCaret(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)) {
@@ -6454,7 +6469,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val current = candidateState.value
         if (!current.isComposing && current.inputText.isEmpty() &&
             (predictionManager.hasPendingPrediction || current.associationCandidates.isNotEmpty())) {
-            val before = runCatching { currentInputConnection?.getTextBeforeCursor(maxOf(25, current.pendingEnglishText.length), 0)?.toString() }.getOrNull()
+            val keepsEnglishT9Offer = keyRouter.hasCurrentEnglishT9NextWordContext(current)
+            val before = if (keepsEnglishT9Offer) null else runCatching {
+                currentInputConnection?.getTextBeforeCursor(maxOf(25, current.pendingEnglishText.length), 0)?.toString()
+            }.getOrNull()
             // 光标前明明有字却读回空串：宿主读不了光标前文字，不当作文字变了（否则刚出的联想马上被清掉）。
             val unreadable = before != null && before.isEmpty() && newSelStart > 0
             val contextChanged = before != null && !unreadable && if (current.pendingEnglishText.isNotEmpty())
@@ -8716,6 +8734,31 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         return true
     }
 
+    private val englishT9PairHistory = EnglishT9PairHistory()
+    private val englishT9PairWriter = Dispatchers.IO.limitedParallelism(1)
+
+    private fun canTrackEnglishT9Context(): Boolean {
+        val state = uiState.value
+        return state.currentSchemaId == com.kingzcheung.xime.settings.InputModes.ENGLISH_T9 &&
+            !state.isAsciiMode && !state.inputTarget.isInternal && !state.isVoiceMode &&
+            !isSecretEditor() && !editorInputPolicy.field.scoped
+    }
+
+    internal fun canUseEnglishT9Pairs(): Boolean =
+        canTrackEnglishT9Context() && com.kingzcheung.xime.settings.T9EnglishSettings.learnPicks(this)
+
+    private fun englishT9PairEditor(connection: TrackedInputConnection) =
+        EnglishT9PairHistory.Editor(connection, uiState.value.inputSessionId, connection.memory.wordBoundaryRevision())
+
+    internal fun englishT9NextWordAnchor(): EnglishT9PairHistory.Anchor? {
+        if (!canTrackEnglishT9Context() || com.kingzcheung.xime.settings.IncognitoState.active) return null
+        val connection = currentInputConnection as? TrackedInputConnection ?: return null
+        return englishT9PairHistory.anchor(englishT9PairEditor(connection))
+    }
+
+    internal fun englishT9PairPreviousWord(): String? =
+        if (canUseEnglishT9Pairs()) englishT9NextWordAnchor()?.takeIf { it.hasSpace }?.word else null
+
     /**
      * 静默上屏：与 [commitText] 相同的落盘路径（内部编辑器重定向、InputConnection、
      * text_committed 事件、联想上下文/输入统计），但不触发联想推理。
@@ -8743,6 +8786,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         InputCommandOwner.requireOwner().requireCurrent(inputReadiness, uiState.value.inputSessionId)
         // 「我的短语」的换行在短语表里是 U+2028，上屏换回换行；粘贴的原文不动。
         val delivered = if (isPaste) text else com.kingzcheung.xime.settings.PhraseLineBreaks.typed(text)
+        val trackEnglishT9 = !isPaste && !isSensitive && caret == CommitCaret.NONE &&
+            !com.kingzcheung.xime.settings.IncognitoState.active && canTrackEnglishT9Context()
+        if (!trackEnglishT9) englishT9PairHistory.clear()
         val target = uiState.value.inputTarget
         val safeCaretBack = minOf(maxOf(caret.caretBack, 0), delivered.length)
         if (target.isInternal) {
@@ -8783,6 +8829,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 选词记录里「前面的字」只认在这里打过的（见 RimeEngine.noteTypedText）。
         if (!isPaste && !com.kingzcheung.xime.settings.IncognitoState.active) runCatching { rimeEngine.noteTypedText(delivered) }
         typingStatsSource().let { source ->
+            if (trackEnglishT9 && connection is TrackedInputConnection &&
+                source != com.kingzcheung.xime.stats.TypingStatsData.Source.HANDWRITING) {
+                val pairs = englishT9PairHistory.accept(englishT9PairEditor(connection), delivered)
+                if (pairs.isNotEmpty() && canUseEnglishT9Pairs()) serviceScope.launch(englishT9PairWriter) {
+                    if (!com.kingzcheung.xime.settings.IncognitoState.active) EnglishT9Pairs.record(this@XimeInputMethodService, pairs)
+                }
+            } else if (trackEnglishT9) englishT9PairHistory.clear()
             com.kingzcheung.xime.stats.TypingStats.onCommit(delivered, isPaste, source, softKeyboard = !hasHardwareKeyboard,
                 combo = typingStatsCombo(source, !hasHardwareKeyboard))
             if (!isPaste) noteTypoCommit(text, source)

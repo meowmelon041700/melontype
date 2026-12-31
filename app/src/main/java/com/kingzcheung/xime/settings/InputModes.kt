@@ -10,6 +10,8 @@ object InputModes {
      * 编码编辑、候选、编码位置都和拼音一样；[ENGLISH] 是逐字直接上屏，两者并存，在「语言与方案」的英文里选。
      */
     const val ENGLISH_WORDS = "cyime_english"
+    /** 英文九键（自定义版，Rime 方案 cyime_english_t9，默认不启用）：按数字键出英文词，在「语言与方案」的英文里选。 */
+    const val ENGLISH_T9 = "cyime_english_t9"
     const val ORDER_KEY = "input_mode_order"
     private const val LANGUAGE_ORDER_KEY = "input_language_order"
     /** 字母排列（QWJRTK、Cyletix10、Colemak、Typewise、自定义布局）不在这里：没排过序时它们排在各语言最后。 */

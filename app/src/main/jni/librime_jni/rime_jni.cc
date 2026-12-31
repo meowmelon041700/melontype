@@ -1811,6 +1811,23 @@ public:
         return userDictionary->RestoreExact(rime::path(file));
     }
 
+    std::string hideT9Candidate(int index, bool global, const std::string& text) {
+        if (!rime || !session_id_ || index < 0 || text.empty()) return {};
+        auto session = rime::Service::instance().GetSession(session_id_);
+        if (!session || session->schema()->schema_id() != "t9_pinyin") return {};
+        auto* context = session->context();
+        const auto code = cyime::pins::ActiveCode(context);
+        if (code.empty()) return {};
+        const auto& segment = context->composition().back();
+        const auto page_size = session->schema()->page_size();
+        const size_t native_index = global ? index : segment.selected_index / page_size * page_size + index;
+        auto candidate = segment.menu ? segment.menu->GetCandidateAt(native_index) : nullptr;
+        if (!candidate || candidate->text() != text || !cyime::pins::SetT9CandidateHidden(code, text, true))
+            return {};
+        context->RefreshNonConfirmedComposition();
+        return code;
+    }
+
     // 长按删除：忘掉学习记录（forgetLearning），这个词在当前编码下固定过的也一起取消（11-24：固定的词删了还排在
     // 原位，看着像删不掉）。返回值同 forgetLearning；取消了固定时至少是 1（仍在候选里）或 3（不再出现）。
     int forgetCandidate(int index, bool global) {
@@ -3570,6 +3587,24 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeHideCandidateText(JNIEnv* env, j
     return cyime::HideCandidate(CandidateUtf8(env, text)) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeHideT9Candidate(JNIEnv* env, jobject, jint index, jboolean global,
+                                                               jstring expected) {
+    return CandidateString(env, Rime::Instance().hideT9Candidate(index, global, CandidateUtf8(env, expected)));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeRestoreT9Candidate(JNIEnv* env, jobject, jstring code, jstring text) {
+    return cyime::pins::SetT9CandidateHidden(CandidateUtf8(env, code), CandidateUtf8(env, text), false);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeListHiddenT9Candidates(JNIEnv* env, jobject) {
+    std::vector<std::vector<std::string>> rows;
+    for (const auto& [code, text] : cyime::pins::HiddenT9Candidates()) rows.push_back({code, text});
+    return StringRows(env, rows);
+}
+
 // 按候选列表全局索引选词（跨页，供展开页本地分页点选）
 JNIEXPORT jboolean JNICALL
 Java_com_kingzcheung_xime_rime_RimeEngine_nativeSelectCandidateByGlobalIndex(
@@ -4598,14 +4633,8 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeIsModuleRegistered(
 // 委托给 T9RightCommitHandler 三层消费算法（设计稿 §6.2）。
 // 注：传入候选拼音注释（comment）、候选文本与候选词字数，而非索引，避免翻页后索引错位。
 // 用户词典调频不在此处进行——由 Kotlin 在 full commit 上屏后经 nativeT9Memorize 单独调用。
-JNIEXPORT jboolean JNICALL
-Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9SelectCandidate(
-    JNIEnv* env,
-    jobject thiz,
-    jstring pinyin,
-    jstring text,
-    jint text_length
-) {
+static jboolean SelectT9Candidate(JNIEnv* env, jstring pinyin, jstring text, jint text_length,
+                                  bool explicitly_selected) {
     rime::T9Processor* proc = rime::T9ProcessorRequire();
     if (!proc) {
         LOGE("nativeT9SelectCandidate: no active T9Processor");
@@ -4614,7 +4643,7 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9SelectCandidate(
     const char* p = env->GetStringUTFChars(pinyin, nullptr);
     if (!p) return JNI_FALSE;
     const auto candidate_text = CandidateUtf8(env, text);
-    bool result = proc->SelectCandidate(std::string(p), candidate_text, text_length);
+    bool result = proc->SelectCandidate(std::string(p), candidate_text, text_length, explicitly_selected);
     env->ReleaseStringUTFChars(pinyin, p);
     return result ? JNI_TRUE : JNI_FALSE;
 }
@@ -4623,6 +4652,18 @@ JNIEXPORT jboolean JNICALL
 Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9LeavesDigits(JNIEnv* env, jobject, jstring text) {
     const auto* proc = rime::T9ProcessorRequire();
     return proc && proc->LeavesDigits(CandidateUtf8(env, text)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9SelectCandidate(
+    JNIEnv* env, jobject, jstring pinyin, jstring text, jint text_length) {
+    return SelectT9Candidate(env, pinyin, text, text_length, false);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9SelectCandidateWithLearning(
+    JNIEnv* env, jobject, jstring pinyin, jstring text, jint text_length, jboolean explicitly_selected) {
+    return SelectT9Candidate(env, pinyin, text, text_length, explicitly_selected);
 }
 
 // T9 用户词典写入/回滚公共实现（memorize=true → commits=+1；false → commits=-1）。

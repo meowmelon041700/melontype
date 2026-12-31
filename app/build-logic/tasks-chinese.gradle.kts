@@ -111,7 +111,9 @@ val prepareChineseDictionaries by tasks.registering {
     inputs.property("colemakPreset", 1)
     inputs.property("typewisePreset", 1)
     inputs.property("clearFlowPreset", 1)
-    inputs.property("t9EnglishIndex", 10)
+    inputs.property("t9EnglishIndex", 11)
+    val t9EnglishSupplements = listOf(file("src/main/assets/english_glide_words.txt"), file("data/cyime_t9_ecdict_words.txt"))
+    inputs.files(t9EnglishSupplements)
     inputs.file(file("src/main/assets/english.txt"))
     inputs.property("measuredNeighborCorrection", 3)
     inputs.property("idleSpellingEdits", 3)
@@ -199,6 +201,8 @@ val prepareChineseDictionaries by tasks.registering {
     inputs.file(acronymFilter)
     val englishMemory = file("data/cyime_en_memory.lua")
     inputs.file(englishMemory)
+    val t9EnglishMemory = file("data/cyime_t9_en_memory.lua")
+    inputs.file(t9EnglishMemory)
     val singleSyllable = file("data/cyime_single_syllable.lua")
     inputs.file(singleSyllable)
     val rareChars = file("data/cyime_rare_chars.lua")
@@ -503,6 +507,8 @@ val prepareChineseDictionaries by tasks.registering {
         acronymFilter.copyTo(File(root, "lua/cyime_acronym_filter.lua"), overwrite = true)
         // English words the user typed by hand come back as candidates (EnglishWordMemory.kt).
         englishMemory.copyTo(File(root, "lua/cyime_en_memory.lua"), overwrite = true)
+        // 九键里拼出来、回车上屏的字母串（oioi）按键再打出来（自定义版）。
+        t9EnglishMemory.copyTo(File(root, "lua/cyime_t9_en_memory.lua"), overwrite = true)
         // One complete syllable (an, ai, en) keeps its single characters ahead of initial-letter words.
         singleSyllable.copyTo(File(root, "lua/cyime_single_syllable.lua"), overwrite = true)
         // 生僻字（瀺 chan…），Rime 选项 cyime_rare_chars 打开才出候选；设置默认关。表在下面生成。
@@ -911,6 +917,12 @@ val prepareChineseDictionaries by tasks.registering {
             check(lastImport.findAll(melt.readText()).count() == 1) { "Upstream melt_eng imports changed" }
             melt.writeText(melt.readText().replace(lastImport) { it.value + "\n  - en_dicts/cyime_units" })
         }
+        // 英文九键（自定义版，assets/rime_chinese/cyime_english_t9.schema.yaml）：同一份英文单词表，编码换成数字键。
+        val t9ExtraWords = t9EnglishSupplements.asSequence()
+            .flatMap { it.readLines().asSequence() }
+            .map { it.substringBefore(' ').lowercase(java.util.Locale.ROOT) }
+        File(root, "cyime_t9_english_words.dict.yaml").writeText(
+            t9EnglishWords(File(root, "cyime_english.dict.yaml").readLines(), t9ExtraWords))
 
         // Same engine, dictionary and options as Chinese26; only the keyboard arrangement differs.
         // A sentence-final particle (吧, 呗, 呢…, app/data/sentence_final_particles.txt) is penalised as the first
@@ -1941,3 +1953,32 @@ val prepareChineseDictionaries by tasks.registering {
     }
 }
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(prepareChineseDictionaries) }
+
+/**
+ * 英文九键（自定义版）的词典：把英文单词方案词典（cyime_english.dict.yaml）的每行「词 编码 权重」换成数字键编码
+ * （hello → 43556），撇号不占键；同一个词同一串键只留权重最大的一行。补充词排在原词表之后。
+ */
+fun t9EnglishWords(englishDict: List<String>, supplementalWords: Sequence<String>): String {
+    val digits = "22233344455566677778889999"
+    fun encode(letters: String) = letters.map { digits[it - 'a'] }.joinToString("")
+    val rows = linkedMapOf<String, Int>()
+    var body = false
+    for (line in englishDict) {
+        if (line.trim() == "...") { body = true; continue }
+        if (!body || line.startsWith("#")) continue
+        val fields = line.split('\t')
+        if (fields.size < 2) continue
+        val letters = fields[1].lowercase(java.util.Locale.ROOT).filter { it != '\'' }
+        if (letters.isEmpty() || letters.any { it !in 'a'..'z' }) continue
+        rows.merge(fields[0] + "\t" + encode(letters), fields.getOrNull(2)?.toIntOrNull() ?: 1, ::maxOf)
+    }
+    check(rows.containsKey("hello\t43556") && (rows.containsKey("I\t4") || rows.containsKey("i\t4"))) { "English words for nine keys missing" }
+    val known = rows.keys.mapTo(HashSet()) { it.substringBefore('\t').lowercase(java.util.Locale.ROOT) }
+    val supplements = supplementalWords
+        .filter { word -> word.isNotEmpty() && word.all { it in 'a'..'z' } && known.add(word) }
+        .map { "$it\t${encode(it)}\t0.25" } // 原词表的最低权重为 1。
+    val entries = rows.asSequence().map { (key, weight) -> "$key\t$weight" } + supplements
+    return "# Generated from cyime_english.dict.yaml, english_glide_words.txt and cyime_t9_ecdict_words.txt.\n" +
+        "---\nname: cyime_t9_english_words\nversion: \"1\"\nsort: by_weight\n...\n" +
+        entries.joinToString("\n", postfix = "\n")
+}

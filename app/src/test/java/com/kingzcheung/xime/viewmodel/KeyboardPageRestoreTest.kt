@@ -7,7 +7,13 @@ import com.kingzcheung.xime.keyboard.MainType
 import com.kingzcheung.xime.keyboard.OverlayRoute
 import com.kingzcheung.xime.keyboard.PanelType
 import com.kingzcheung.xime.keyboard.RememberedPage
+import com.kingzcheung.xime.settings.InputModes
 import com.kingzcheung.xime.settings.KeysConfigHelper
+import com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction
+import com.kingzcheung.xime.ui.keyboard.KeyboardLayoutState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -69,6 +75,31 @@ class KeyboardPageRestoreTest {
         vm.applyPreparedEditorKeyboard(false, "handwriting", handwriting = true, restarting = false,
             forceNumberPanel = false, remembered = RememberedPage.NUMBER)
         assertEquals(KeyboardPage.Panel(PanelType.NUMBER, MainType.HANDWRITING), vm.page.value)
+    }
+
+    @Test fun repeatedNativeT9SwitchesNeverPublishAnAlphabeticLayout() = runBlocking {
+        vm.resetKeyboard(false, "t9_pinyin")
+        val shown = mutableListOf<KeyboardLayoutState>()
+        val collector = launch(Dispatchers.Unconfined) { vm.keyboardState.collect { shown.add(it) } }
+        try {
+            repeat(20) {
+                vm.dispatch(KeyboardDispatchAction.AsciiModeChanged(false, InputModes.ENGLISH_T9, openMain = true))
+                vm.dispatch(KeyboardDispatchAction.AsciiModeChanged(false, "t9_pinyin", openMain = true))
+            }
+            assertEquals(listOf(KeyboardLayoutState.T9Pinyin), shown)
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    @Test fun confirmedNativeSchemeOpensMainWithItsOwnLayout() {
+        vm.resetKeyboard(false, "t9_pinyin", forceNumberPanel = true)
+        vm.dispatch(KeyboardDispatchAction.AsciiModeChanged(false, InputModes.ENGLISH_T9))
+        assertEquals(KeyboardLayoutState.Number, vm.keyboardState.value)
+        vm.dispatch(KeyboardDispatchAction.AsciiModeChanged(false, InputModes.ENGLISH_T9, openMain = true))
+        assertEquals(KeyboardPage.Main(MainType.FULL), vm.page.value)
+        assertEquals(KeyboardLayoutState.T9Pinyin, vm.keyboardState.value)
+        assertEquals(KeyboardLayoutState.T9Pinyin, vm.lastMainLayout.value)
     }
 
     /** 弹出时放回：已经在那页、开着工具页时都不动。 */

@@ -58,6 +58,8 @@ namespace t9_panel_state {
 enum class LeftPanelMode {
     kPinyin = 0,
     kNone = 1,
+    // 英文九键（自定义版）：左栏列出第一个未定数字键上的字母，点一个定一位。
+    kLetters = 2,
 };
 
 // 解析左侧候选区模式（纯函数，无 RIME 依赖）：
