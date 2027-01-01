@@ -25,6 +25,13 @@ object EnglishWordMemory {
     private class CachedWords(val path: String, val length: Long, val lastModified: Long, val words: List<String>)
     private var cache: CachedWords? = null
 
+    /** Refresh the recency of an already remembered Chinese nine-key spelling. */
+    @Synchronized
+    internal fun reuseT9Spelling(rimeDir: File, text: String) {
+        if (IncognitoState.active || !WORD.matches(text)) return
+        if (text in readWords(rimeDir)) remember(rimeDir, text, shortOk = true)
+    }
+
     /** Remembered candidates matching the currently typed English prefix (exact spelling match + up to [maxPrefixes] completions). */
     internal data class Suggestions(val exact: String?, val prefixes: List<String>) {
         val isEmpty: Boolean get() = exact == null && prefixes.isEmpty()

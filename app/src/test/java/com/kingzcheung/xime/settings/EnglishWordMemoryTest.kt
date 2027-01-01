@@ -40,6 +40,17 @@ class EnglishWordMemoryTest {
     }
 
     @Test
+    fun choosingRememberedT9SpellingRefreshesItWithoutLearningDictionaryWords() {
+        val dir = tempDir.root
+        EnglishWordMemory.remember(dir, "GTA", shortOk = true)
+        EnglishWordMemory.remember(dir, "HUB", shortOk = true)
+        EnglishWordMemory.reuseT9Spelling(dir, "GTA")
+        EnglishWordMemory.reuseT9Spelling(dir, "GTA")
+        EnglishWordMemory.reuseT9Spelling(dir, "HTC")
+        assertEquals(listOf("GTA", "HUB", "GTA"), words(dir))
+    }
+
+    @Test
     fun skipsShortLowercaseAndNonLetters() {
         val dir = tempDir.root
         listOf("abc", "nh", "a", "hello world", "C++", "123", "zhong'guo").forEach { EnglishWordMemory.remember(dir, it) }

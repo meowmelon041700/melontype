@@ -2,7 +2,7 @@
   CyIME（自定义版）：九键里记住自己拼出来的字母串。
   九键点左边拼音栏把字母拼成 oioi 再按回车上屏，输入法把它记进用户目录的 cyime_en_memory.txt（和 26 键同一个文件，
   见 EnglishWordMemory.kt / ImeKeyRouter 回车那段）。这里在九键方案里读这个文件：
-  - 按的键正好拼出记住的词（6464 → oioi；点过左栏固定的字母也要对上）：放第二位，首选本来就是英文时放第一位。
+  - 中文九键按键完整匹配的词都放在首选之后，最近用的靠前；点过左栏固定的字母也要对上。
   - 按了 3 个键起、是记住的词的开头：放在前四个候选之后，最近打过的优先，最多两个。
   只有纯字母的词参与；无痕时输入法不写文件，这里也就没有新词。
 --]]
@@ -102,7 +102,7 @@ local function filter(input, env)
         return
     end
     local words = load_words(letters)
-    local exact, prefixes, seen = nil, {}, {}
+    local exact, exact_texts, prefixes, seen = {}, {}, {}, {}
     for i = #words, 1, -1 do
         local w = words[i]
         local lw = w:lower()
@@ -110,14 +110,17 @@ local function filter(input, env)
             seen[lw] = true
             if spelled_by(w, typed) then
                 if #w:gsub("'", "") == #typed then
-                    exact = exact or w
+                    if not letters or #exact == 0 then
+                        exact[#exact + 1] = w
+                        exact_texts[w] = true
+                    end
                 elseif #typed >= 3 and #prefixes < MAX_PREFIX then
                     prefixes[#prefixes + 1] = w
                 end
             end
         end
     end
-    if not exact and #prefixes == 0 then
+    if #exact == 0 and #prefixes == 0 then
         for cand in input:iter() do emit(cand) end
         return
     end
@@ -139,19 +142,22 @@ local function filter(input, env)
     local index = 0
     local exact_at = 2
     for cand in input:iter() do
-        index = index + 1
-        if index == 1 and cand.text:match("^%a[%a%p ]*$") then exact_at = 1 end
-        if exact and index == exact_at then
-            yield(make(exact))
-            exact = nil
+        -- 中文九键同名的词库项交给记忆排序，避免它抢在更新的同码词前面。
+        if letters or not exact_texts[cand.text] then
+            index = index + 1
+            if letters and index == 1 and cand.text:match("^%a[%a%p ]*$") then exact_at = 1 end
+            if index == exact_at then
+                for _, w in ipairs(exact) do yield(make(w)) end
+                exact = {}
+            end
+            if index == 5 then
+                for _, w in ipairs(prefixes) do if not inserted[w] then yield(make(w)) end end
+                prefixes = {}
+            end
+            if not inserted[cand.text] then emit(cand) end
         end
-        if index == 5 then
-            for _, w in ipairs(prefixes) do if not inserted[w] then yield(make(w)) end end
-            prefixes = {}
-        end
-        if not inserted[cand.text] then emit(cand) end
     end
-    if exact then yield(make(exact)) end
+    for _, w in ipairs(exact) do yield(make(w)) end
     for _, w in ipairs(prefixes) do if not inserted[w] then yield(make(w)) end end
 end
 

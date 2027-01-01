@@ -4244,6 +4244,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 com.kingzcheung.xime.settings.T9EnglishSettings.learnPicks(service))
                 com.kingzcheung.xime.settings.EnglishWordMemory.rememberT9Pick(
                     com.kingzcheung.xime.settings.SchemaManager.getRimeDir(service), mergedText)
+            if (delivered.accepted && isT9 && partialTexts.isEmpty() &&
+                service.uiState.value.currentSchemaId == "t9_pinyin" && !service.isSecretEditor() &&
+                com.kingzcheung.xime.settings.T9EnglishSettings.chineseT9Letters(service))
+                com.kingzcheung.xime.settings.EnglishWordMemory.reuseT9Spelling(
+                    com.kingzcheung.xime.settings.SchemaManager.getRimeDir(service), fullCommitText)
         } else {
             // 筛第一个字的辅助码：选掉一段就清空，剩下的接着筛（九键的剩余数字要等下面重发之后才定）。
             if (!isT9) auxCode.onPartialChoice()
